@@ -1,0 +1,6 @@
+[submodule ".context/community"]
+	path = .context/community
+	url = https://github.com/tidbyt/community.git
+[submodule ".context/pixlet"]
+	path = .context/pixlet
+	url = https://github.com/tidbyt/pixlet.git

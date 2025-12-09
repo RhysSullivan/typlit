@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Typlit Preview</title>
+  <style>
+    body {
+      background: #1a1a2e;
+      color: #eee;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px;
+      min-height: 100vh;
+      margin: 0;
+    }
+    h1 {
+      margin-bottom: 20px;
+    }
+    .preview-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      margin-bottom: 40px;
+    }
+    canvas {
+      border: 4px solid #333;
+      border-radius: 8px;
+      background: #000;
+    }
+    .label {
+      font-size: 14px;
+      color: #888;
+    }
+    .examples {
+      display: flex;
+      gap: 40px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Typlit Preview</h1>
+  <div class="examples" id="examples"></div>
+  <script type="module" src="./frontend.tsx"></script>
+</body>
+</html>

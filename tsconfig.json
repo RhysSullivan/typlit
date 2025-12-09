@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "typlit",
+    "baseUrl": ".",
+    "paths": {
+      "typlit/jsx-runtime": ["./src/jsx-runtime.ts"],
+      "typlit/jsx-dev-runtime": ["./src/jsx-dev-runtime.ts"],
+      "typlit": ["./src/index.ts"]
+    }
+  },
+  "include": ["src/**/*", "examples/**/*", "frontend.tsx", "server.ts"]
+}
