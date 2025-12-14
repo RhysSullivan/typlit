@@ -56,6 +56,9 @@ interface Example {
   zodSchema?: any;  // The actual zod schema for validation
 }
 
+// Tidbyt limits GIFs to ~128KB, but in practice slightly larger works
+const TIDBYT_MAX_SIZE_BYTES = 150 * 1024;
+
 // Pre-defined examples for server-side rendering
 // displayName is human-readable, installationId is derived via slugify()
 const examples: Example[] = [
@@ -90,7 +93,6 @@ const examples: Example[] = [
     factory: (config) => {
       const parsed = openCodeCompleteSchema.parse(config);
       return <OpenCodeComplete 
-        taskName={parsed.taskName || undefined}
         duration={parsed.duration || undefined}
         filesChanged={parsed.filesChanged ? parseInt(parsed.filesChanged, 10) : undefined}
         linesAdded={parsed.linesAdded ? parseInt(parsed.linesAdded, 10) : undefined}
@@ -116,26 +118,71 @@ const examplesByInstallationId = new Map(
 );
 
 /**
+ * Check if two frames are identical
+ */
+function framesEqual(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Deduplicate consecutive identical frames, returning frames with per-frame delays
+ */
+function dedupeFrames(
+  frames: { width: number; height: number; data: Uint8ClampedArray }[],
+  baseDelay: number
+): { frame: { width: number; height: number; data: Uint8ClampedArray }; delay: number }[] {
+  if (frames.length === 0) return [];
+  
+  const result: { frame: typeof frames[0]; delay: number }[] = [];
+  let currentFrame = frames[0];
+  let currentDelay = baseDelay;
+  
+  for (let i = 1; i < frames.length; i++) {
+    if (framesEqual(currentFrame.data, frames[i].data)) {
+      // Same frame, accumulate delay
+      currentDelay += baseDelay;
+    } else {
+      // Different frame, push current and start new
+      result.push({ frame: currentFrame, delay: currentDelay });
+      currentFrame = frames[i];
+      currentDelay = baseDelay;
+    }
+  }
+  // Push last frame
+  result.push({ frame: currentFrame, delay: currentDelay });
+  
+  return result;
+}
+
+/**
  * Encode frames to animated GIF for Tidbyt
  * GIF is well-supported and handles animation properly
+ * Deduplicates consecutive identical frames to reduce file size
  */
 async function encodeGIF(frames: { width: number; height: number; data: Uint8ClampedArray }[], delay: number): Promise<Buffer> {
   const { width, height } = frames[0];
   
+  // Deduplicate consecutive identical frames
+  const dedupedFrames = dedupeFrames(frames, delay);
+  
   // Use octree algorithm with per-frame palette for better colors
   const encoder = new GIFEncoder(width, height, 'octree', false);
-  encoder.setDelay(delay);
   encoder.setRepeat(0); // 0 = loop forever
   encoder.start();
   
-  for (const frame of frames) {
+  for (const { frame, delay: frameDelay } of dedupedFrames) {
+    encoder.setDelay(frameDelay);
     encoder.addFrame(frame.data);
   }
   
   encoder.finish();
   const gif = encoder.out.getData();
   
-  console.log(`GIF: ${frames.length} frames, ${(gif.length / 1024).toFixed(1)}KB`);
+  console.log(`GIF: ${frames.length} frames -> ${dedupedFrames.length} unique, ${(gif.length / 1024).toFixed(1)}KB`);
   
   return gif;
 }
@@ -233,10 +280,16 @@ Bun.serve({
         }
         
         const frames = await render(element);
+        const frameData = frames.map(f => ({ width: f.width, height: f.height, data: f.data }));
         
-        // Convert frames to base64 RGBA data
-        const frameData = frames.map((frame) => {
-          // Convert Uint8ClampedArray to base64
+        // Encode to GIF to get the actual payload size for Tidbyt
+        const gifBuffer = frames.length > 1
+          ? await encodeGIF(frameData, example.delay)
+          : await encodeWebP(frameData[0]);
+        const payloadSizeBytes = gifBuffer.length;
+        
+        // Convert frames to base64 RGBA data for preview
+        const frameDataBase64 = frames.map((frame) => {
           const base64 = Buffer.from(frame.data).toString("base64");
           return {
             width: frame.width,
@@ -246,8 +299,10 @@ Bun.serve({
         });
         
         return Response.json({
-          frames: frameData,
+          frames: frameDataBase64,
           delay: example.delay,
+          payloadSizeBytes,
+          maxPayloadSizeBytes: TIDBYT_MAX_SIZE_BYTES,
         });
       } catch (e) {
         console.error("Render error:", e);

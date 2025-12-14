@@ -9,6 +9,8 @@ interface FrameData {
 interface RenderResponse {
   frames: FrameData[];
   delay: number;
+  payloadSizeBytes?: number;
+  maxPayloadSizeBytes?: number;
 }
 
 interface SchemaField {
@@ -325,6 +327,7 @@ let examples: ExampleInfo[] = [];
 let currentExample: ExampleInfo | null = null;
 let currentConfig: Record<string, any> = {};
 let cleanup: () => void = () => {};
+let currentPayloadSize: { bytes: number; maxBytes: number } | null = null;
 
 // URL state management
 function getComponentFromURL(): string | null {
@@ -347,6 +350,15 @@ const pushBtn = document.getElementById('push-btn') as HTMLButtonElement;
 const previewArea = document.getElementById('preview-area')!;
 const configPanel = document.getElementById('config-panel') as HTMLDivElement;
 
+// Debounce helper
+function debounce<T extends (...args: any[]) => void>(fn: T, delay: number): T {
+  let timeoutId: ReturnType<typeof setTimeout>;
+  return ((...args: any[]) => {
+    clearTimeout(timeoutId);
+    timeoutId = setTimeout(() => fn(...args), delay);
+  }) as T;
+}
+
 function renderConfigUI(schema: SchemaField[], config: Record<string, any>, onChange: (newConfig: Record<string, any>) => void) {
   configPanel.innerHTML = '';
   configPanel.style.display = 'block';
@@ -355,9 +367,25 @@ function renderConfigUI(schema: SchemaField[], config: Record<string, any>, onCh
   title.textContent = 'Configuration';
   configPanel.appendChild(title);
   
+  // Create grid container
+  const grid = document.createElement('div');
+  grid.className = 'config-grid';
+  configPanel.appendChild(grid);
+  
+  // Debounced onChange for text inputs
+  const debouncedOnChange = debounce(onChange, 300);
+  
   for (const field of schema) {
     const fieldWrapper = document.createElement('div');
     fieldWrapper.className = 'config-field';
+    
+    // Make text fields that look like numbers narrower
+    const isNumeric = field.default && /^\d+$/.test(String(field.default));
+    if (field.type === 'toggle' || field.type === 'color') {
+      // These take less space
+    } else if (field.type === 'text' && field.name.length > 12) {
+      fieldWrapper.classList.add('full-width');
+    }
     
     const label = document.createElement('label');
     label.textContent = field.name;
@@ -366,21 +394,27 @@ function renderConfigUI(schema: SchemaField[], config: Record<string, any>, onCh
     }
     fieldWrapper.appendChild(label);
     
-    let input: HTMLInputElement | HTMLSelectElement;
-    
     switch (field.type) {
-      case 'toggle':
-        input = document.createElement('input');
-        input.type = 'checkbox';
-        (input as HTMLInputElement).checked = config[field.id] ?? field.default ?? false;
-        input.onchange = () => {
-          config[field.id] = (input as HTMLInputElement).checked;
+      case 'toggle': {
+        const toggleWrapper = document.createElement('div');
+        toggleWrapper.className = 'toggle-wrapper';
+        
+        const toggle = document.createElement('div');
+        toggle.className = 'toggle' + ((config[field.id] ?? field.default) ? ' active' : '');
+        toggle.onclick = () => {
+          const newValue = !toggle.classList.contains('active');
+          toggle.classList.toggle('active', newValue);
+          config[field.id] = newValue;
           onChange(config);
         };
-        break;
         
-      case 'dropdown':
-        input = document.createElement('select');
+        toggleWrapper.appendChild(toggle);
+        fieldWrapper.appendChild(toggleWrapper);
+        break;
+      }
+        
+      case 'dropdown': {
+        const select = document.createElement('select');
         for (const opt of field.options || []) {
           const option = document.createElement('option');
           option.value = opt.value;
@@ -388,38 +422,47 @@ function renderConfigUI(schema: SchemaField[], config: Record<string, any>, onCh
           if ((config[field.id] ?? field.default) === opt.value) {
             option.selected = true;
           }
-          input.appendChild(option);
+          select.appendChild(option);
         }
-        input.onchange = () => {
-          config[field.id] = input.value;
+        select.onchange = () => {
+          config[field.id] = select.value;
           onChange(config);
         };
+        fieldWrapper.appendChild(select);
         break;
+      }
         
-      case 'color':
-        input = document.createElement('input');
-        input.type = 'color';
-        input.value = config[field.id] ?? field.default ?? '#FFFFFF';
-        input.onchange = () => {
-          config[field.id] = input.value.toUpperCase();
-          onChange(config);
+      case 'color': {
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.value = config[field.id] ?? field.default ?? '#FFFFFF';
+        colorInput.oninput = () => {
+          config[field.id] = colorInput.value.toUpperCase();
+          debouncedOnChange(config);
         };
+        fieldWrapper.appendChild(colorInput);
         break;
+      }
         
-      default: // text, datetime, etc
-        input = document.createElement('input');
-        input.type = 'text';
-        input.value = config[field.id] ?? field.default ?? '';
-        input.placeholder = field.desc || field.name;
-        input.onchange = () => {
-          config[field.id] = input.value;
-          onChange(config);
+      default: {
+        // text, datetime, etc
+        const textInput = document.createElement('input');
+        textInput.type = isNumeric ? 'number' : 'text';
+        textInput.value = config[field.id] ?? field.default ?? '';
+        textInput.placeholder = field.name;
+        
+        // Update on every keystroke with debounce
+        textInput.oninput = () => {
+          config[field.id] = textInput.value;
+          debouncedOnChange(config);
         };
+        
+        fieldWrapper.appendChild(textInput);
         break;
+      }
     }
     
-    fieldWrapper.appendChild(input);
-    configPanel.appendChild(fieldWrapper);
+    grid.appendChild(fieldWrapper);
   }
 }
 
@@ -554,11 +597,29 @@ async function loadExample(example: ExampleInfo, updateURL: boolean = true, conf
     const data: RenderResponse = await res.json();
     cleanup = renderToCanvas(canvas, data.frames, data.delay, 8);
     
-    // Add frame info
+    // Store payload size for push button logic
+    if (data.payloadSizeBytes !== undefined && data.maxPayloadSizeBytes !== undefined) {
+      currentPayloadSize = { bytes: data.payloadSizeBytes, maxBytes: data.maxPayloadSizeBytes };
+    } else {
+      currentPayloadSize = null;
+    }
+    
+    // Add frame info with payload size
     const frameInfo = document.createElement('div');
     frameInfo.className = 'frame-info';
-    frameInfo.textContent = `${data.frames.length} frame${data.frames.length !== 1 ? 's' : ''} @ ${data.delay}ms`;
+    const sizeKB = data.payloadSizeBytes ? (data.payloadSizeBytes / 1024).toFixed(1) : '?';
+    const maxKB = data.maxPayloadSizeBytes ? (data.maxPayloadSizeBytes / 1024).toFixed(0) : '128';
+    const isOverLimit = data.payloadSizeBytes && data.maxPayloadSizeBytes && data.payloadSizeBytes > data.maxPayloadSizeBytes;
+    frameInfo.innerHTML = `${data.frames.length} frame${data.frames.length !== 1 ? 's' : ''} @ ${data.delay}ms | <span style="color: ${isOverLimit ? '#ef4444' : '#6b7280'}">${sizeKB}KB${isOverLimit ? ` (max ${maxKB}KB)` : ''}</span>`;
     wrapper.appendChild(frameInfo);
+    
+    // Show warning if over limit
+    if (isOverLimit) {
+      const warning = document.createElement('div');
+      warning.className = 'payload-warning';
+      warning.innerHTML = `Payload too large for Tidbyt (${sizeKB}KB > ${maxKB}KB limit). Reduce frames or animation length.`;
+      wrapper.appendChild(warning);
+    }
     
     reloadBtn.textContent = 'Reload';
     reloadBtn.disabled = false;

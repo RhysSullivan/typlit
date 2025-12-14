@@ -19,7 +19,6 @@ import type { ColorString } from '../src/core/color';
  * Schema for configuring the OpenCode Complete animation
  */
 export const openCodeCompleteSchema = schema({
-  taskName: text({ name: 'Task Name', desc: 'Name of the completed task', default: 'Refactor' }),
   duration: text({ name: 'Duration', desc: 'How long the task took', default: '3.2s' }),
   filesChanged: text({ name: 'Files Changed', desc: 'Number of files modified', default: '4' }),
   linesAdded: text({ name: 'Lines Added', desc: 'Lines of code added', default: '127' }),
@@ -32,15 +31,21 @@ export const openCodeCompleteSchema = schema({
 export type OpenCodeCompleteConfig = z.infer<typeof openCodeCompleteSchema>;
 
 // Animation configuration
-const FRAME_DELAY = 150; // ms per frame (slowed down for readability)
+const FRAME_DELAY = 50; // ms per frame (fast for smooth animation)
 
-// Page durations (in frames) - halved for smaller GIF size
-const INTRO_FRAMES = 20;       // 2 seconds - text logo types in
-const TASK_INFO_FRAMES = 30;   // 3 seconds - task name, duration, files
-const CODE_STATS_FRAMES = 30;  // 3 seconds - lines added/removed
-const TOKEN_STATS_FRAMES = 30; // 3 seconds - tokens in/out
-const COST_FRAMES = 20;        // 2 seconds - cost
-const OUTRO_FRAMES = 20;       // 2 seconds - icon animates out
+// Animation timing: quick transitions, longer holds
+const FADE_FRAMES = 3;         // Quick fade-in (150ms)
+const HOLD_FRAMES = 40;        // Hold on content (2 seconds)
+const INTRO_HOLD_FRAMES = 15;   // Hold intro for 300ms after typing
+
+// Page durations (in frames)
+const INTRO_TYPE_FRAMES = 12;  // Text types in
+const INTRO_FRAMES = INTRO_TYPE_FRAMES + INTRO_HOLD_FRAMES; // Type + hold
+const TASK_INFO_FRAMES = FADE_FRAMES + HOLD_FRAMES;   // Quick fade + hold
+const CODE_STATS_FRAMES = FADE_FRAMES + HOLD_FRAMES;  // Quick fade + hold
+const TOKEN_STATS_FRAMES = FADE_FRAMES + HOLD_FRAMES; // Quick fade + hold
+const COST_FRAMES = FADE_FRAMES + HOLD_FRAMES;        // Quick fade + hold
+const OUTRO_FRAMES = 15;       // Logo animates out quickly
 const TOTAL_FRAMES = INTRO_FRAMES + TASK_INFO_FRAMES + CODE_STATS_FRAMES + TOKEN_STATS_FRAMES + COST_FRAMES + OUTRO_FRAMES;
 
 // OpenCode brand colors (from their SVG)
@@ -307,7 +312,6 @@ function renderTextLogo(
  * Task completion info props
  */
 export interface TaskInfo {
-  taskName?: string;
   duration?: string;
   filesChanged?: number;
   linesAdded?: number;
@@ -323,8 +327,8 @@ export interface TaskInfo {
 function renderIntroPage(frameIdx: number): JSXElement {
   const grid = createGrid();
   
-  // Type in effect over first 12 frames, then hold
-  const typeProgress = Math.min(1, frameIdx / 12);
+  // Type in effect over INTRO_TYPE_FRAMES, then hold
+  const typeProgress = Math.min(1, frameIdx / INTRO_TYPE_FRAMES);
   
   // Center the text: 8 letters * 7px = 56px, so start at (64-56)/2 = 4
   renderTextLogo(grid, 4, 12, typeProgress, COLORS.logoMuted, COLORS.logoStrong, COLORS.shadow);
@@ -389,7 +393,7 @@ function renderCornerLogo(grid: (ColorString | null)[][]): void {
 }
 
 /**
- * Render page 2: Task info (name, duration, files)
+ * Render page 2: Task complete info (duration, files changed)
  */
 function renderTaskInfoPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   const localFrame = frameIdx - INTRO_FRAMES;
@@ -398,16 +402,16 @@ function renderTaskInfoPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   // Draw tiny logo in corner
   renderCornerLogo(grid);
   
-  const { taskName = 'Done', duration, filesChanged } = taskInfo;
+  const { duration, filesChanged } = taskInfo;
   
-  const line1 = truncateText(taskName, 14);
+  const line1 = 'Complete';
   const line2 = duration ?? '';
   const line3 = filesChanged !== undefined ? `${filesChanged} file${filesChanged !== 1 ? 's' : ''}` : '';
   
-  // Fade in effect (opacity simulation via color)
-  const fadeIn = Math.min(1, localFrame / 5);
-  const line1Color = fadeIn >= 0.5 ? COLORS.logoStrong : COLORS.textDim;
-  const line2Color = fadeIn >= 0.5 ? COLORS.logoMuted : COLORS.textDim;
+  // Quick fade in - full brightness after FADE_FRAMES
+  const fadeComplete = localFrame >= FADE_FRAMES;
+  const line1Color = fadeComplete ? COLORS.logoStrong : COLORS.textDim;
+  const line2Color = fadeComplete ? COLORS.logoMuted : COLORS.textDim;
   const line3Color = COLORS.textDim;
   
   const rows = gridToRows(grid);
@@ -443,11 +447,11 @@ function renderCodeStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   const addedStr = linesAdded !== undefined ? `+${formatNumber(linesAdded)}` : '+0';
   const removedStr = linesRemoved !== undefined ? `-${formatNumber(linesRemoved)}` : '-0';
   
-  // Fade in effect
-  const fadeIn = Math.min(1, localFrame / 5);
+  // Quick fade in - full brightness after FADE_FRAMES
+  const fadeComplete = localFrame >= FADE_FRAMES;
   const titleColor = COLORS.textDim;
-  const addedColor = fadeIn >= 0.5 ? '#6B9B5B' as ColorString : COLORS.textDim;
-  const removedColor = fadeIn >= 0.5 ? '#9B5B5B' as ColorString : COLORS.textDim;
+  const addedColor = fadeComplete ? '#6B9B5B' as ColorString : COLORS.textDim;
+  const removedColor = fadeComplete ? '#9B5B5B' as ColorString : COLORS.textDim;
   
   const rows = gridToRows(grid);
   
@@ -486,10 +490,10 @@ function renderTokenStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement 
   const inStr = tokensIn !== undefined ? `in: ${formatNumber(tokensIn)}` : 'in: 0';
   const outStr = tokensOut !== undefined ? `out: ${formatNumber(tokensOut)}` : 'out: 0';
   
-  // Fade in effect
-  const fadeIn = Math.min(1, localFrame / 5);
-  const titleColor = fadeIn >= 0.5 ? COLORS.logoStrong : COLORS.textDim;
-  const detailColor = fadeIn >= 0.5 ? COLORS.logoMuted : COLORS.textDim;
+  // Quick fade in - full brightness after FADE_FRAMES
+  const fadeComplete = localFrame >= FADE_FRAMES;
+  const titleColor = fadeComplete ? COLORS.logoStrong : COLORS.textDim;
+  const detailColor = fadeComplete ? COLORS.logoMuted : COLORS.textDim;
   
   const rows = gridToRows(grid);
   
@@ -512,7 +516,7 @@ function renderTokenStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement 
 
 /**
  * Render page 5: Cost
- * Shows cost with $ and duration with clock icon
+ * Shows just the cost
  */
 function renderCostPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   const localFrame = frameIdx - INTRO_FRAMES - TASK_INFO_FRAMES - CODE_STATS_FRAMES - TOKEN_STATS_FRAMES;
@@ -520,30 +524,17 @@ function renderCostPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   
   renderCornerLogo(grid);
   
-  const { cost, duration } = taskInfo;
+  const { cost } = taskInfo;
   
   // Format cost: always show with $ prefix
   const costStr = cost !== undefined 
     ? (cost < 100 ? `$0.${cost.toString().padStart(2, '0')}` : `$${(cost / 100).toFixed(2)}`) 
     : '$0.00';
   
-  // Fade in effect
-  const fadeIn = Math.min(1, localFrame / 5);
-  const costColor = fadeIn >= 0.5 ? COLORS.logoStrong : COLORS.textDim;
-  const durationColor = fadeIn >= 0.5 ? COLORS.logoMuted : COLORS.textDim;
-  
-  // Calculate clock icon position based on centered content
-  // Content: cost(~28px) + gap(2px) + duration(~24px) = ~16px height centered
-  // Duration row starts at y = 16 + (32-16)/2 = 16 + 8 = row starts at y ~17-18
-  // For a row with clock(5px) + gap(2px) + text(~24px) = 31px centered = starts at x ~16
-  if (duration) {
-    // Calculate where the clock should go to be left of centered duration text
-    const durationWidth = duration.length * 4; // rough estimate
-    const rowWidth = 5 + 2 + durationWidth; // clock + gap + text
-    const clockX = Math.floor((64 - rowWidth) / 2);
-    const clockY = 17; // vertical position for second line
-    drawClockIcon(grid, clockX, clockY, durationColor);
-  }
+  // Quick fade in - full brightness after FADE_FRAMES
+  const fadeComplete = localFrame >= FADE_FRAMES;
+  const costColor = fadeComplete ? COLORS.logoStrong : COLORS.textDim;
+  const labelColor = fadeComplete ? COLORS.logoMuted : COLORS.textDim;
   
   const rows = gridToRows(grid);
   
@@ -555,10 +546,7 @@ function renderCostPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
         <Column mainAlign="center" crossAlign="center" expanded>
           <Text content={costStr} color={costColor} font="tom-thumb" />
           <Box height={2} />
-          <Row mainAlign="center">
-            {duration && <Box width={7} height={1} />}
-            <Text content={duration || ' '} color={durationColor} font="tom-thumb" />
-          </Row>
+          <Text content="cost" color={labelColor} font="tom-thumb" />
         </Column>
       </Box>
     </Stack>
@@ -813,7 +801,6 @@ export function OpenCodeOutro() {
 export function OpenCodeCompleteConfigurable({ config }: { config: OpenCodeCompleteConfig }) {
   // Convert string config values to the TaskInfo format
   const taskInfo: TaskInfo = {
-    taskName: config.taskName || undefined,
     duration: config.duration || undefined,
     filesChanged: config.filesChanged ? parseInt(config.filesChanged, 10) : undefined,
     linesAdded: config.linesAdded ? parseInt(config.linesAdded, 10) : undefined,
