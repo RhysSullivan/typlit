@@ -1,9 +1,15 @@
 // Custom JSX runtime - zero dependencies
 
+// Valid JSX child types (after filtering)
+export type JSXChild = JSXElement | string | number;
+
+// Raw children before filtering (includes falsy values from conditionals)
+export type JSXChildRaw = JSXChild | boolean | null | undefined;
+
 export type JSXElement = {
   type: string | Function;
   props: Record<string, any>;
-  children: JSXElement[];
+  children: JSXElement[];  // After filtering, only valid elements remain
 };
 
 export function jsx(
@@ -13,12 +19,20 @@ export function jsx(
 ): JSXElement {
   const { children, ...rest } = props ?? {};
   
-  // Normalize children to array
-  const childArray: JSXElement[] = children == null
-    ? []
-    : Array.isArray(children)
-      ? children.flat()
-      : [children];
+  // Normalize children to array, filtering out falsy values (null, undefined, false, etc.)
+  // This handles JSX conditional rendering like {condition && <Widget />}
+  let childArray: JSXElement[];
+  if (children == null) {
+    childArray = [];
+  } else if (Array.isArray(children)) {
+    childArray = children.flat().filter((c): c is JSXElement => 
+      c != null && c !== false && c !== true && c !== ''
+    );
+  } else if (children === false || children === true || children === '') {
+    childArray = [];
+  } else {
+    childArray = [children];
+  }
 
   return {
     type,

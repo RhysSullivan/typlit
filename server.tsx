@@ -4,25 +4,153 @@ import { render, loadBuiltinFonts } from "./src";
 import { GitHubStargazerDemo } from "./examples/github-stargazer";
 import { HelloWorld, BlinkingClock, ColorBoxes, ScrollingText, VerticalScroll, StackedLayers, TinyText } from "./examples/hello";
 import { BeatTimeDemo } from "./examples/beat-time";
+import { PostHogAnalyticsDemo, PostHogAnalyticsDemoLarge, PostHogAnalyticsDemoSmall } from "./examples/posthog-analytics";
+import { LifeDemo, LifeGreen, LifeCyan } from "./examples/life";
+import { 
+  GitHubStarDemo, 
+  AnswerOverflowNewServerDemo, 
+  PageHelpfulDemo, 
+  VisitorDashboardDemo,
+  VisitorDashboardChartDemo,
+  VisitorDashboardAnimatedDemo 
+} from "./examples/desk-notifications";
+import { TetrisClockDemo } from "./examples/tetris-clock";
+import { OpenCodeComplete, OpenCodeLogoAnimation, OpenCodeIntro } from "./examples/opencode-complete";
+import sharp from "sharp";
+import GIFEncoder from "gif-encoder-2";
 
 const port = process.env.PORT ? parseInt(process.env.PORT) : 3456;
+
+// Tidbyt credentials from env
+const TIDBYT_API_TOKEN = process.env.TIDBYT_API_TOKEN;
+const TIDBYT_DEVICE_ID = process.env.TIDBYT_DEVICE_ID;
 
 // Load fonts on startup
 await loadBuiltinFonts();
 console.log("Fonts loaded");
 
+if (TIDBYT_API_TOKEN && TIDBYT_DEVICE_ID) {
+  console.log(`Tidbyt configured for device: ${TIDBYT_DEVICE_ID}`);
+} else {
+  console.log("Tidbyt not configured (set TIDBYT_API_TOKEN and TIDBYT_DEVICE_ID in .env)");
+}
+
+/**
+ * Slugify a display name to create an installation ID
+ * Tidbyt installation IDs must be alphanumeric (a-z, A-Z, 0-9)
+ */
+function slugify(displayName: string): string {
+  return displayName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '') // Remove all non-alphanumeric characters
+}
+
+interface Example {
+  displayName: string;
+  element: any;
+  delay: number;
+}
+
 // Pre-defined examples for server-side rendering
-const examples: Record<string, { element: any; delay: number }> = {
-  "github-stargazer": { element: <GitHubStargazerDemo />, delay: 50 },
-  "beat-time": { element: <BeatTimeDemo />, delay: 864 },
-  "hello-world": { element: <HelloWorld />, delay: 50 },
-  "blinking-clock": { element: <BlinkingClock />, delay: 500 },
-  "color-boxes": { element: <ColorBoxes />, delay: 50 },
-  "scrolling-text": { element: <ScrollingText />, delay: 50 },
-  "vertical-scroll": { element: <VerticalScroll />, delay: 50 },
-  "stacked-layers": { element: <StackedLayers />, delay: 50 },
-  "tiny-text": { element: <TinyText />, delay: 50 },
-};
+// displayName is human-readable, installationId is derived via slugify()
+const examples: Example[] = [
+  { displayName: "GitHub Stargazer", element: <GitHubStargazerDemo />, delay: 50 },
+  { displayName: "Beat Time", element: <BeatTimeDemo />, delay: 864 },
+  { displayName: "Hello World", element: <HelloWorld />, delay: 50 },
+  { displayName: "Blinking Clock", element: <BlinkingClock />, delay: 500 },
+  { displayName: "Color Boxes", element: <ColorBoxes />, delay: 50 },
+  { displayName: "Scrolling Text", element: <ScrollingText />, delay: 50 },
+  { displayName: "Vertical Scroll", element: <VerticalScroll />, delay: 50 },
+  { displayName: "Stacked Layers", element: <StackedLayers />, delay: 50 },
+  { displayName: "Tiny Text", element: <TinyText />, delay: 50 },
+  { displayName: "PostHog Analytics", element: <PostHogAnalyticsDemo />, delay: 50 },
+  { displayName: "PostHog Large", element: <PostHogAnalyticsDemoLarge />, delay: 50 },
+  { displayName: "PostHog Small", element: <PostHogAnalyticsDemoSmall />, delay: 50 },
+  { displayName: "Game of Life", element: <LifeDemo />, delay: 75 },
+  { displayName: "Life Green", element: <LifeGreen />, delay: 75 },
+  { displayName: "Life Cyan", element: <LifeCyan />, delay: 75 },
+  // Desk Notifications
+  { displayName: "GitHub Star", element: <GitHubStarDemo />, delay: 50 },
+  { displayName: "New Server", element: <AnswerOverflowNewServerDemo />, delay: 50 },
+  { displayName: "Page Helpful", element: <PageHelpfulDemo />, delay: 50 },
+  { displayName: "Visitors", element: <VisitorDashboardDemo />, delay: 50 },
+  { displayName: "Visitors Chart", element: <VisitorDashboardChartDemo />, delay: 50 },
+  { displayName: "Visitors Animated", element: <VisitorDashboardAnimatedDemo />, delay: 2000 },
+  // Tetris Clock
+  { displayName: "Tetris Clock", element: <TetrisClockDemo />, delay: 50 },
+  // OpenCode
+  { displayName: "OpenCode Complete", element: <OpenCodeComplete taskName="Refactor" duration="3.2s" filesChanged={4} linesAdded={127} linesRemoved={45} tokensIn={4200} tokensOut={1850} cost={12} />, delay: 50 },
+  { displayName: "OpenCode Logo", element: <OpenCodeLogoAnimation />, delay: 50 },
+  { displayName: "OpenCode Intro", element: <OpenCodeIntro />, delay: 50 },
+];
+
+// Create a map for quick lookup by installation ID
+const examplesByInstallationId = new Map(
+  examples.map(ex => [slugify(ex.displayName), ex])
+);
+
+/**
+ * Encode frames to animated GIF for Tidbyt
+ * GIF is well-supported and handles animation properly
+ */
+async function encodeGIF(frames: { width: number; height: number; data: Uint8ClampedArray }[], delay: number): Promise<Buffer> {
+  const { width, height } = frames[0];
+  
+  // Use octree algorithm with per-frame palette for better colors
+  const encoder = new GIFEncoder(width, height, 'octree', false);
+  encoder.setDelay(delay);
+  encoder.setRepeat(0); // 0 = loop forever
+  encoder.start();
+  
+  for (const frame of frames) {
+    encoder.addFrame(frame.data);
+  }
+  
+  encoder.finish();
+  const gif = encoder.out.getData();
+  
+  console.log(`GIF: ${frames.length} frames, ${(gif.length / 1024).toFixed(1)}KB`);
+  
+  return gif;
+}
+
+/**
+ * Encode single frame to WebP for Tidbyt
+ */
+async function encodeWebP(frame: { width: number; height: number; data: Uint8ClampedArray }): Promise<Buffer> {
+  return await sharp(Buffer.from(frame.data), {
+    raw: { width: frame.width, height: frame.height, channels: 4 }
+  }).webp({ lossless: true }).toBuffer();
+}
+
+/**
+ * Encode frames to animated GIF using sharp
+ * Sharp produces better GIFs than gif-encoder-2 for Tidbyt
+ */
+async function encodeAnimatedGIF(frames: { width: number; height: number; data: Uint8ClampedArray }[], delay: number): Promise<Buffer> {
+  const { width, height } = frames[0];
+  
+  // Stack all frames vertically into one tall image, then use sharp's animation support
+  const totalHeight = height * frames.length;
+  const stackedData = new Uint8Array(width * totalHeight * 4);
+  
+  for (let i = 0; i < frames.length; i++) {
+    stackedData.set(frames[i].data, i * width * height * 4);
+  }
+  
+  const result = await sharp(Buffer.from(stackedData), {
+    raw: { width, height: totalHeight, channels: 4 }
+  })
+    .gif({
+      loop: 0,
+      delay: Array(frames.length).fill(delay),
+    })
+    .toBuffer();
+  
+  console.log(`GIF: ${frames.length} frames, ${(result.length / 1024).toFixed(1)}KB`);
+  
+  return result;
+}
 
 Bun.serve({
   port,
@@ -45,14 +173,19 @@ Bun.serve({
     // List available examples
     "/api/examples": () => {
       return Response.json(
-        Object.entries(examples).map(([id, { delay }]) => ({ id, delay }))
+        examples.map(({ displayName, delay }) => ({ 
+          id: slugify(displayName),
+          displayName,
+          delay,
+          tidbytEnabled: !!(TIDBYT_API_TOKEN && TIDBYT_DEVICE_ID)
+        }))
       );
     },
     
     // Render an example and return frames as base64 image data
-    "/api/render/:name": async (req) => {
-      const name = req.params.name;
-      const example = examples[name];
+    "/api/render/:installationId": async (req) => {
+      const installationId = req.params.installationId;
+      const example = examplesByInstallationId.get(installationId);
       
       if (!example) {
         return Response.json({ error: "Example not found" }, { status: 404 });
@@ -78,6 +211,58 @@ Bun.serve({
         });
       } catch (e) {
         console.error("Render error:", e);
+        return Response.json({ error: String(e) }, { status: 500 });
+      }
+    },
+    
+    // Push an example to Tidbyt device
+    "/api/push/:installationId": async (req) => {
+      const installationId = req.params.installationId;
+      const example = examplesByInstallationId.get(installationId);
+      
+      if (!example) {
+        return Response.json({ error: "Example not found" }, { status: 404 });
+      }
+      
+      if (!TIDBYT_API_TOKEN || !TIDBYT_DEVICE_ID) {
+        return Response.json({ error: "Tidbyt not configured" }, { status: 400 });
+      }
+      
+      try {
+        // Render frames
+        const frames = await render(example.element);
+        const frameData = frames.map(f => ({ width: f.width, height: f.height, data: f.data }));
+        
+        // Encode to animated GIF using sharp
+        const imageBuffer = frames.length > 1
+          ? await encodeGIF(frameData, example.delay)
+          : await encodeWebP(frameData[0]);
+        
+        // Push to Tidbyt API
+        const response = await fetch(
+          `https://api.tidbyt.com/v0/devices/${TIDBYT_DEVICE_ID}/push`,
+          {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${TIDBYT_API_TOKEN}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              image: imageBuffer.toString("base64"),
+              background: false,
+            }),
+          }
+        );
+        
+        if (!response.ok) {
+          const text = await response.text();
+          console.error("Tidbyt API error:", response.status, text);
+          return Response.json({ error: `Tidbyt API error: ${response.status}` }, { status: 500 });
+        }
+        
+        return Response.json({ success: true, message: `Pushed "${example.displayName}" to Tidbyt!` });
+      } catch (e) {
+        console.error("Push error:", e);
         return Response.json({ error: String(e) }, { status: 500 });
       }
     },

@@ -177,13 +177,13 @@ describe('Rendering', () => {
     expect(frames[0].width).toBe(4);
     expect(frames[0].height).toBe(4);
     
-    // All pixels should be transparent (0,0,0,0)
+    // All pixels should be black (Tidbyt has black background)
     const data = frames[0].getImageData();
     for (let i = 0; i < data.length; i += 4) {
       expect(data[i]).toBe(0);     // R
       expect(data[i+1]).toBe(0);   // G
       expect(data[i+2]).toBe(0);   // B
-      expect(data[i+3]).toBe(0);   // A (transparent)
+      expect(data[i+3]).toBe(255); // A (opaque black)
     }
   });
 

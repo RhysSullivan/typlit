@@ -348,16 +348,19 @@ describe('Integration: Edge Cases', () => {
     expect(hasVisiblePixels(frames[0].getImageData())).toBe(true);
   });
 
-  test('empty Root renders transparent', async () => {
+  test('empty Root renders black', async () => {
     const root = jsxDEV('Root', {}, undefined, false, undefined, undefined);
     const frames = await render(root, { width: 4, height: 4 });
     
     expect(frames).toHaveLength(1);
     const data = frames[0].getImageData();
     
-    // All pixels should be transparent
+    // All pixels should be opaque black (Tidbyt has black background)
     for (let i = 0; i < data.length; i += 4) {
-      expect(data[i+3]).toBe(0);
+      expect(data[i]).toBe(0);     // R
+      expect(data[i+1]).toBe(0);   // G
+      expect(data[i+2]).toBe(0);   // B
+      expect(data[i+3]).toBe(255); // A (opaque)
     }
   });
 

@@ -16,8 +16,9 @@ export class VectorWidget implements Widget {
   
   constructor(node: WidgetNode, vertical: boolean) {
     this.vertical = vertical;
-    this.mainAlign = (node.props.mainAlign ?? 'start') as MainAlign;
-    this.crossAlign = (node.props.crossAlign ?? 'start') as CrossAlign;
+    // Support both camelCase (mainAlign) and snake_case (main_align) for Pixlet compatibility
+    this.mainAlign = (node.props.mainAlign ?? node.props.main_align ?? 'start') as MainAlign;
+    this.crossAlign = (node.props.crossAlign ?? node.props.cross_align ?? 'start') as CrossAlign;
     this.expanded = node.props.expanded ?? false;
     this.children = node.children.map(buildWidget);
   }

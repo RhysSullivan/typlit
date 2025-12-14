@@ -41,9 +41,13 @@ export async function resolveTree(element: JSXElement | null | undefined): Promi
   }
   
   // It's a built-in widget - resolve children recursively (in parallel)
+  // Filter out falsy values that might come from conditional rendering
+  // Cast to unknown first since runtime values can be boolean/string from JSX conditionals
   const resolvedChildren = await Promise.all(
-    children
-      .filter((c): c is JSXElement => c != null && typeof c === 'object')
+    (children as unknown[])
+      .filter((c): c is JSXElement => 
+        c != null && c !== false && c !== true && c !== '' && typeof c === 'object'
+      )
       .map(resolveTree)
   );
   
@@ -106,6 +110,9 @@ export async function render(
   
   for (let i = 0; i < frameCount; i++) {
     const buf = new PixelBuffer(width, height);
+    // Fill with black background - Tidbyt displays have a black background,
+    // and this ensures proper alpha blending for semi-transparent pixels
+    buf.fillRect(0, 0, width, height, { r: 0, g: 0, b: 0, a: 255 });
     widget.paint(buf, bounds, i);
     frames.push(buf);
   }

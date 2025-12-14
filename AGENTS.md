@@ -1,4 +1,4 @@
-# Typlit Development Notes
+# Typlit Development Guide
 
 ## Project Overview
 
@@ -65,24 +65,21 @@ bun test         # Run all tests
 
 ## Session Notes
 
-> **Instructions**: Add notes below during development sessions. Include what was worked on, decisions made, and any issues encountered.
+Take notes during development sessions in the `notes/` folder. Create files named by date (e.g., `notes/2024-12-09.md`). Include:
+- What was worked on
+- Decisions made and rationale
+- Issues encountered and solutions
+- Next steps
 
-### 2024-12-09
-
-**Completed:**
-- Verified font rendering is correct (matches Pixlet's formula)
-- Ported Beat Time app (`examples/beat-time.tsx`) - Swatch Internet Time
-- Added Marquee tests (9 tests in `src/widgets/Marquee.test.tsx`)
-
-**Current State:**
+### Current State (as of 2024-12-09)
 - 85 tests passing across 12 files
 - 2 example apps: GitHub Stargazer, Beat Time
 - All core widgets implemented
 
-**Known Issues:**
+### Known Issues
 - None currently
 
-**Next Steps:**
+### Next Steps
 - Port more Tidbyt community apps
 - Add more widget tests
 - Consider adding Circle, Plot, or other missing widgets

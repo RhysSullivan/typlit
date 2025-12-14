@@ -10,5 +10,9 @@
   "devDependencies": {
     "@types/bun": "latest",
     "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "gif-encoder-2": "^1.0.5",
+    "sharp": "^0.34.5"
   }
 }

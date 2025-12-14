@@ -1,0 +1,753 @@
+/**
+ * OpenCode Agent Complete Animation
+ * 
+ * A multi-page animation for when an OpenCode agent finishes running.
+ * 
+ * Pages:
+ * 1. Intro - "opencode" text types in letter by letter
+ * 2. Task Info - Shows task details (name, duration, files changed)
+ * 3. Code Stats - Lines added/removed with visual bars
+ * 4. Token Stats - Tokens in/out
+ * 5. Cost - Total cost
+ * 6. Outro - Logo mark (icon) animates out (shrinks and fades)
+ */
+import { Root, Box, Row, Column, Stack, Animation, Text } from '../src';
+import type { JSXElement } from '../src/jsx-runtime';
+import type { ColorString } from '../src/core/color';
+
+// Animation configuration
+const FRAME_DELAY = 100; // ms per frame (doubled for smaller GIF)
+
+// Page durations (in frames) - halved for smaller GIF size
+const INTRO_FRAMES = 20;       // 2 seconds - text logo types in
+const TASK_INFO_FRAMES = 30;   // 3 seconds - task name, duration, files
+const CODE_STATS_FRAMES = 30;  // 3 seconds - lines added/removed
+const TOKEN_STATS_FRAMES = 30; // 3 seconds - tokens in/out
+const COST_FRAMES = 20;        // 2 seconds - cost
+const OUTRO_FRAMES = 20;       // 2 seconds - icon animates out
+const TOTAL_FRAMES = INTRO_FRAMES + TASK_INFO_FRAMES + CODE_STATS_FRAMES + TOKEN_STATS_FRAMES + COST_FRAMES + OUTRO_FRAMES;
+
+// OpenCode brand colors (from their SVG)
+export const COLORS = {
+  background: '#0a0a0a' as ColorString,
+  shadow: '#4B4646' as ColorString,        // Inner shadow color
+  logoMuted: '#B7B1B1' as ColorString,     // "open" letters - muted
+  logoStrong: '#F1ECEC' as ColorString,    // "code" letters - bright
+  textDim: '#6B6666' as ColorString,       // Dimmed text
+};
+
+export function setPixel(grid: (ColorString | null)[][], x: number, y: number, color: ColorString) {
+  if (x >= 0 && x < 64 && y >= 0 && y < 32) {
+    grid[y][x] = color;
+  }
+}
+
+export function drawRect(
+  grid: (ColorString | null)[][],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: ColorString
+) {
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      setPixel(grid, x + dx, y + dy, color);
+    }
+  }
+}
+
+export function createGrid(): (ColorString | null)[][] {
+  const grid: (ColorString | null)[][] = [];
+  for (let y = 0; y < 32; y++) {
+    grid.push(new Array(64).fill(null));
+  }
+  return grid;
+}
+
+export function gridToRows(grid: (ColorString | null)[][]): JSXElement[] {
+  const rows: JSXElement[] = [];
+  
+  for (let y = 0; y < grid.length; y++) {
+    const boxes: JSXElement[] = [];
+    let runColor: ColorString | null = grid[y][0];
+    let runLength = 1;
+    
+    for (let x = 1; x < grid[y].length; x++) {
+      if (grid[y][x] === runColor) {
+        runLength++;
+      } else {
+        boxes.push(<Box width={runLength} height={1} color={runColor ?? undefined} />);
+        runColor = grid[y][x];
+        runLength = 1;
+      }
+    }
+    boxes.push(<Box width={runLength} height={1} color={runColor ?? undefined} />);
+    rows.push(<Row>{boxes}</Row>);
+  }
+  
+  return rows;
+}
+
+/**
+ * OpenCode Logo Mark - The stylized "O" with inner shadow
+ * Exported for use in other components
+ */
+export function renderLogoMark(
+  grid: (ColorString | null)[][],
+  startX: number,
+  startY: number,
+  frameColor: ColorString,
+  shadowColor: ColorString,
+  size: 'tiny' | 'small' | 'large' = 'small'
+): void {
+  if (size === 'large') {
+    // Large version: 16x20 pixels (centered nicely on 64x32)
+    const w = 16;
+    const h = 20;
+    
+    // Outer frame - 3px thick
+    for (let t = 0; t < 3; t++) {
+      // Top & bottom
+      for (let x = 0; x < w; x++) {
+        setPixel(grid, startX + x, startY + t, frameColor);
+        setPixel(grid, startX + x, startY + h - 1 - t, frameColor);
+      }
+      // Left & right
+      for (let y = 0; y < h; y++) {
+        setPixel(grid, startX + t, startY + y, frameColor);
+        setPixel(grid, startX + w - 1 - t, startY + y, frameColor);
+      }
+    }
+    
+    // Inner shadow box (lower portion of interior)
+    for (let y = 10; y < 17; y++) {
+      for (let x = 3; x < 13; x++) {
+        setPixel(grid, startX + x, startY + y, shadowColor);
+      }
+    }
+  } else if (size === 'small') {
+    // Small version: 10x12 pixels
+    const w = 10;
+    const h = 12;
+    
+    // Outer frame - 2px thick
+    for (let t = 0; t < 2; t++) {
+      for (let x = 0; x < w; x++) {
+        setPixel(grid, startX + x, startY + t, frameColor);
+        setPixel(grid, startX + x, startY + h - 1 - t, frameColor);
+      }
+      for (let y = 0; y < h; y++) {
+        setPixel(grid, startX + t, startY + y, frameColor);
+        setPixel(grid, startX + w - 1 - t, startY + y, frameColor);
+      }
+    }
+    
+    // Inner shadow box
+    for (let y = 5; y < 10; y++) {
+      for (let x = 2; x < 8; x++) {
+        setPixel(grid, startX + x, startY + y, shadowColor);
+      }
+    }
+  } else {
+    // Tiny version: 5x6 pixels - for corner placement
+    const w = 5;
+    const h = 6;
+    
+    // Outer frame - 1px thick
+    for (let x = 0; x < w; x++) {
+      setPixel(grid, startX + x, startY, frameColor);
+      setPixel(grid, startX + x, startY + h - 1, frameColor);
+    }
+    for (let y = 0; y < h; y++) {
+      setPixel(grid, startX, startY + y, frameColor);
+      setPixel(grid, startX + w - 1, startY + y, frameColor);
+    }
+    
+    // Inner shadow - just bottom half of interior
+    for (let y = 3; y < 5; y++) {
+      for (let x = 1; x < 4; x++) {
+        setPixel(grid, startX + x, startY + y, shadowColor);
+      }
+    }
+  }
+}
+
+/**
+ * Render "opencode" text with proper shading
+ * Each letter is 6px wide, 8px tall with 1px spacing
+ */
+function renderTextLogo(
+  grid: (ColorString | null)[][],
+  startX: number,
+  startY: number,
+  progress: number,
+  mutedColor: ColorString,
+  strongColor: ColorString,
+  shadowColor: ColorString
+): void {
+  const letterWidth = 6;
+  const letterHeight = 8;
+  const spacing = 1;
+  
+  const letters: Array<{
+    draw: (x: number, y: number, main: ColorString, shadow: ColorString) => void;
+  }> = [
+    // O
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x, y + letterHeight - 2, letterWidth, 2, main);
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x + letterWidth - 2, y, 2, letterHeight, main);
+        drawRect(grid, x + 2, y + 4, 2, 2, shadow);
+      }
+    },
+    // P
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x + letterWidth - 2, y, 2, 4, main);
+        drawRect(grid, x, y + 3, letterWidth, 2, main);
+        drawRect(grid, x + 2, y + 2, 2, 1, shadow);
+      }
+    },
+    // E
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x, y + 3, letterWidth - 1, 2, main);
+        drawRect(grid, x, y + letterHeight - 2, letterWidth, 2, main);
+        drawRect(grid, x + 2, y + 5, letterWidth - 2, 1, shadow);
+      }
+    },
+    // N
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x + letterWidth - 2, y, 2, 2, main);
+        drawRect(grid, x + letterWidth - 2, y + 2, 2, letterHeight - 2, shadow);
+      }
+    },
+    // C
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x, y + letterHeight - 2, letterWidth, 2, main);
+        drawRect(grid, x + 2, y + 4, 2, 2, shadow);
+      }
+    },
+    // O (second)
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x, y + letterHeight - 2, letterWidth, 2, main);
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x + letterWidth - 2, y, 2, letterHeight, main);
+        drawRect(grid, x + 2, y + 4, 2, 2, shadow);
+      }
+    },
+    // D
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x + letterWidth - 2, y - 2, 2, 2, main);
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x, y + letterHeight - 2, letterWidth, 2, main);
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x + letterWidth - 2, y, 2, letterHeight, main);
+        drawRect(grid, x + 2, y + 4, 2, 2, shadow);
+      }
+    },
+    // E (second)
+    {
+      draw: (x, y, main, shadow) => {
+        drawRect(grid, x, y, 2, letterHeight, main);
+        drawRect(grid, x, y, letterWidth, 2, main);
+        drawRect(grid, x, y + 3, letterWidth - 1, 2, main);
+        drawRect(grid, x, y + letterHeight - 2, letterWidth, 2, main);
+        drawRect(grid, x + 2, y + 5, letterWidth - 2, 1, shadow);
+      }
+    },
+  ];
+  
+  const totalLetters = letters.length;
+  const revealedLetters = Math.floor(progress * (totalLetters + 1));
+  
+  let x = startX;
+  for (let i = 0; i < letters.length; i++) {
+    if (i < revealedLetters) {
+      const mainColor = i < 4 ? mutedColor : strongColor;
+      letters[i].draw(x, startY, mainColor, shadowColor);
+    }
+    x += letterWidth + spacing;
+  }
+}
+
+/**
+ * Task completion info props
+ */
+export interface TaskInfo {
+  taskName?: string;
+  duration?: string;
+  filesChanged?: number;
+  linesAdded?: number;
+  linesRemoved?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  cost?: number; // in cents
+}
+
+/**
+ * Render the intro page - "opencode" text types in letter by letter
+ */
+function renderIntroPage(frameIdx: number): JSXElement {
+  const grid = createGrid();
+  
+  // Type in effect over first 12 frames, then hold
+  const typeProgress = Math.min(1, frameIdx / 12);
+  
+  // Center the text: 8 letters * 7px = 56px, so start at (64-56)/2 = 4
+  renderTextLogo(grid, 4, 12, typeProgress, COLORS.logoMuted, COLORS.logoStrong, COLORS.shadow);
+  
+  const rows = gridToRows(grid);
+  
+  return (
+    <Stack>
+      <Box width={64} height={32} color={COLORS.background} />
+      <Column>{rows}</Column>
+    </Stack>
+  );
+}
+
+/**
+ * Truncate text to fit display (tom-thumb is ~4px per char, 64px width = ~16 chars max)
+ */
+function truncateText(text: string, maxChars: number = 15): string {
+  if (text.length <= maxChars) return text;
+  return text.slice(0, maxChars - 1) + '~';
+}
+
+/**
+ * Format a number compactly (1234 -> 1.2k)
+ */
+function formatNumber(n: number): string {
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'm';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return n.toString();
+}
+
+/**
+ * Render a small progress/stat bar
+ */
+function renderStatBar(
+  grid: (ColorString | null)[][],
+  x: number,
+  y: number,
+  width: number,
+  fillColor: ColorString,
+  bgColor: ColorString,
+  fillPercent: number
+): void {
+  const fillWidth = Math.floor(width * Math.min(1, fillPercent));
+  // Background
+  for (let i = 0; i < width; i++) {
+    setPixel(grid, x + i, y, bgColor);
+  }
+  // Fill
+  for (let i = 0; i < fillWidth; i++) {
+    setPixel(grid, x + i, y, fillColor);
+  }
+}
+
+/**
+ * Render tiny OpenCode logo in the top-left corner
+ */
+function renderCornerLogo(grid: (ColorString | null)[][]): void {
+  // Tiny logo (5x6) in top-left corner with 1px padding
+  // Use brighter color (logoMuted) for visibility
+  renderLogoMark(grid, 1, 1, COLORS.logoMuted, COLORS.shadow, 'tiny');
+}
+
+/**
+ * Render page 2: Task info (name, duration, files)
+ */
+function renderTaskInfoPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
+  const localFrame = frameIdx - INTRO_FRAMES;
+  const grid = createGrid();
+  
+  // Draw tiny logo in corner
+  renderCornerLogo(grid);
+  
+  const { taskName = 'Done', duration, filesChanged } = taskInfo;
+  
+  // Animation timing (halved for 100ms frames)
+  const showLine1 = localFrame >= 2;
+  const showLine2 = localFrame >= 8;
+  const showLine3 = localFrame >= 14;
+  
+  const line1 = truncateText(taskName, 14);
+  const line2 = duration ?? '';
+  const line3 = filesChanged !== undefined ? `${filesChanged} file${filesChanged !== 1 ? 's' : ''}` : '';
+  
+  const rows = gridToRows(grid);
+  
+  return (
+    <Stack>
+      <Box width={64} height={32} color={COLORS.background} />
+      <Column>{rows}</Column>
+      <Column mainAlign="center" crossAlign="center" expanded>
+        {showLine1 && <Text content={line1} color={COLORS.logoStrong} font="tom-thumb" />}
+        {showLine1 && <Box height={4} />}
+        {showLine2 && line2 && <Text content={line2} color={COLORS.logoMuted} font="tom-thumb" />}
+        {showLine2 && line2 && <Box height={3} />}
+        {showLine3 && line3 && <Text content={line3} color={COLORS.textDim} font="tom-thumb" />}
+      </Column>
+    </Stack>
+  );
+}
+
+/**
+ * Render page 3: Code stats (lines added/removed)
+ */
+function renderCodeStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
+  const localFrame = frameIdx - INTRO_FRAMES - TASK_INFO_FRAMES;
+  const grid = createGrid();
+  
+  renderCornerLogo(grid);
+  
+  const { linesAdded, linesRemoved } = taskInfo;
+  
+  const showTitle = localFrame >= 2;
+  const showAdded = localFrame >= 6;
+  const showRemoved = localFrame >= 12;
+  const showBars = localFrame >= 16;
+  
+  // Calculate bar widths based on relative sizes
+  const maxLines = Math.max(linesAdded ?? 0, linesRemoved ?? 0, 1);
+  const addedBarWidth = linesAdded ? Math.max(2, Math.floor((linesAdded / maxLines) * 25)) : 0;
+  const removedBarWidth = linesRemoved ? Math.max(2, Math.floor((linesRemoved / maxLines) * 25)) : 0;
+  
+  // Draw bars at bottom of screen
+  if (showBars && addedBarWidth > 0) {
+    for (let x = 6; x < 6 + addedBarWidth; x++) {
+      setPixel(grid, x, 27, '#6B9B5B' as ColorString);
+      setPixel(grid, x, 28, '#6B9B5B' as ColorString);
+    }
+  }
+  
+  if (showBars && removedBarWidth > 0) {
+    for (let x = 33; x < 33 + removedBarWidth; x++) {
+      setPixel(grid, x, 27, '#9B5B5B' as ColorString);
+      setPixel(grid, x, 28, '#9B5B5B' as ColorString);
+    }
+  }
+  
+  const rows = gridToRows(grid);
+  
+  const addedStr = linesAdded !== undefined ? `+${formatNumber(linesAdded)}` : '';
+  const removedStr = linesRemoved !== undefined ? `-${formatNumber(linesRemoved)}` : '';
+  
+  return (
+    <Stack>
+      <Box width={64} height={32} color={COLORS.background} />
+      <Column>{rows}</Column>
+      <Column mainAlign="start" crossAlign="center" expanded>
+        <Box height={9} />
+        {showTitle && <Text content="lines changed" color={COLORS.textDim} font="tom-thumb" />}
+        <Box height={3} />
+        <Row mainAlign="center">
+          {showAdded && addedStr && <Text content={addedStr} color={'#6B9B5B' as ColorString} font="tom-thumb" />}
+          {showAdded && addedStr && showRemoved && removedStr && <Box width={6} />}
+          {showRemoved && removedStr && <Text content={removedStr} color={'#9B5B5B' as ColorString} font="tom-thumb" />}
+        </Row>
+      </Column>
+    </Stack>
+  );
+}
+
+/**
+ * Render page 4: Token stats (in/out)
+ */
+function renderTokenStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
+  const localFrame = frameIdx - INTRO_FRAMES - TASK_INFO_FRAMES - CODE_STATS_FRAMES;
+  const grid = createGrid();
+  
+  renderCornerLogo(grid);
+  
+  const { tokensIn, tokensOut } = taskInfo;
+  
+  const showTitle = localFrame >= 2;
+  const showTokensIn = localFrame >= 6;
+  const showTokensOut = localFrame >= 12;
+  
+  const rows = gridToRows(grid);
+  
+  const totalTokens = (tokensIn ?? 0) + (tokensOut ?? 0);
+  const tokensStr = totalTokens > 0 ? `${formatNumber(totalTokens)} tokens` : '';
+  const inStr = tokensIn !== undefined ? `in: ${formatNumber(tokensIn)}` : '';
+  const outStr = tokensOut !== undefined ? `out: ${formatNumber(tokensOut)}` : '';
+  
+  return (
+    <Stack>
+      <Box width={64} height={32} color={COLORS.background} />
+      <Column>{rows}</Column>
+      <Column mainAlign="center" crossAlign="center" expanded>
+        {showTitle && tokensStr && <Text content={tokensStr} color={COLORS.logoStrong} font="tom-thumb" />}
+        {showTitle && tokensStr && <Box height={4} />}
+        {showTokensIn && inStr && <Text content={inStr} color={COLORS.logoMuted} font="tom-thumb" />}
+        {showTokensIn && inStr && <Box height={3} />}
+        {showTokensOut && outStr && <Text content={outStr} color={COLORS.logoMuted} font="tom-thumb" />}
+      </Column>
+    </Stack>
+  );
+}
+
+/**
+ * Render page 5: Cost
+ */
+function renderCostPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
+  const localFrame = frameIdx - INTRO_FRAMES - TASK_INFO_FRAMES - CODE_STATS_FRAMES - TOKEN_STATS_FRAMES;
+  const grid = createGrid();
+  
+  renderCornerLogo(grid);
+  
+  const { cost } = taskInfo;
+  
+  const showLabel = localFrame >= 2;
+  const showCost = localFrame >= 5;
+  
+  const rows = gridToRows(grid);
+  
+  // Format cost: under $1 show cents, otherwise show dollars
+  const costStr = cost !== undefined 
+    ? (cost < 100 ? `${cost}c` : `$${(cost / 100).toFixed(2)}`) 
+    : '';
+  
+  return (
+    <Stack>
+      <Box width={64} height={32} color={COLORS.background} />
+      <Column>{rows}</Column>
+      <Column mainAlign="center" crossAlign="center" expanded>
+        {showLabel && <Text content="cost" color={COLORS.textDim} font="tom-thumb" />}
+        {showLabel && <Box height={4} />}
+        {showCost && costStr && <Text content={costStr} color={COLORS.logoStrong} font="tom-thumb" />}
+      </Column>
+    </Stack>
+  );
+}
+
+/**
+ * Render the outro page - Logo mark animates out (shrinks and fades)
+ */
+function renderOutroPage(frameIdx: number): JSXElement {
+  const localFrame = frameIdx - INTRO_FRAMES - TASK_INFO_FRAMES - CODE_STATS_FRAMES - TOKEN_STATS_FRAMES - COST_FRAMES;
+  const grid = createGrid();
+  
+  // Animate out: start full, then shrink/fade
+  // First 5 frames: hold at full
+  // Next 10 frames: animate out
+  // Last 5 frames: empty
+  
+  if (localFrame < 15) {
+    // Calculate fade/shrink progress (0 = full, 1 = gone)
+    const outProgress = localFrame < 5 ? 0 : (localFrame - 5) / 10;
+    
+    if (outProgress < 0.3) {
+      // Full size logo, fading
+      const color = outProgress < 0.15 ? COLORS.logoStrong : COLORS.logoMuted;
+      renderLogoMark(grid, 24, 6, color, COLORS.shadow, 'large');
+    } else if (outProgress < 0.6) {
+      // Transition to small logo, centered
+      // Small logo is 10x12, center at (64-10)/2=27, (32-12)/2=10
+      renderLogoMark(grid, 27, 10, COLORS.logoMuted, COLORS.shadow, 'small');
+    } else if (outProgress < 0.9) {
+      // Small logo fading to shadow color
+      renderLogoMark(grid, 27, 10, COLORS.shadow, COLORS.shadow, 'small');
+    }
+    // else: fully faded out
+  }
+  
+  const rows = gridToRows(grid);
+  
+  return (
+    <Stack>
+      <Box width={64} height={32} color={COLORS.background} />
+      <Column>{rows}</Column>
+    </Stack>
+  );
+}
+
+/**
+ * Main OpenCode Complete Animation
+ * 
+ * Multi-page animation:
+ * 1. Intro - "opencode" text types in letter by letter
+ * 2. Task Info - Task name, duration, files changed
+ * 3. Code Stats - Lines added/removed with visual bars
+ * 4. Token Stats - Tokens in/out
+ * 5. Cost - Total cost
+ * 6. Outro - Logo mark animates out (shrinks and fades)
+ */
+export function OpenCodeComplete(props: TaskInfo = {}) {
+  const frames: JSXElement[] = [];
+  
+  // Check which pages have content to show
+  const hasCodeStats = props.linesAdded !== undefined || props.linesRemoved !== undefined;
+  const hasTokenStats = props.tokensIn !== undefined || props.tokensOut !== undefined;
+  const hasCost = props.cost !== undefined;
+  
+  for (let frameIdx = 0; frameIdx < TOTAL_FRAMES; frameIdx++) {
+    if (frameIdx < INTRO_FRAMES) {
+      // Page 1: Intro (text types in)
+      frames.push(renderIntroPage(frameIdx));
+    } else if (frameIdx < INTRO_FRAMES + TASK_INFO_FRAMES) {
+      // Page 2: Task Info
+      frames.push(renderTaskInfoPage(frameIdx, props));
+    } else if (frameIdx < INTRO_FRAMES + TASK_INFO_FRAMES + CODE_STATS_FRAMES) {
+      // Page 3: Code Stats (skip if no data)
+      if (hasCodeStats) {
+        frames.push(renderCodeStatsPage(frameIdx, props));
+      } else {
+        frames.push(renderTaskInfoPage(frameIdx - CODE_STATS_FRAMES, props));
+      }
+    } else if (frameIdx < INTRO_FRAMES + TASK_INFO_FRAMES + CODE_STATS_FRAMES + TOKEN_STATS_FRAMES) {
+      // Page 4: Token Stats (skip if no data)
+      if (hasTokenStats) {
+        frames.push(renderTokenStatsPage(frameIdx, props));
+      } else if (hasCodeStats) {
+        frames.push(renderCodeStatsPage(frameIdx - TOKEN_STATS_FRAMES, props));
+      } else {
+        frames.push(renderTaskInfoPage(frameIdx - CODE_STATS_FRAMES - TOKEN_STATS_FRAMES, props));
+      }
+    } else if (frameIdx < INTRO_FRAMES + TASK_INFO_FRAMES + CODE_STATS_FRAMES + TOKEN_STATS_FRAMES + COST_FRAMES) {
+      // Page 5: Cost (skip if no data)
+      if (hasCost) {
+        frames.push(renderCostPage(frameIdx, props));
+      } else if (hasTokenStats) {
+        frames.push(renderTokenStatsPage(frameIdx - COST_FRAMES, props));
+      } else if (hasCodeStats) {
+        frames.push(renderCodeStatsPage(frameIdx - TOKEN_STATS_FRAMES - COST_FRAMES, props));
+      } else {
+        frames.push(renderTaskInfoPage(frameIdx - CODE_STATS_FRAMES - TOKEN_STATS_FRAMES - COST_FRAMES, props));
+      }
+    } else {
+      // Page 6: Outro
+      frames.push(renderOutroPage(frameIdx));
+    }
+  }
+  
+  return (
+    <Root delay={FRAME_DELAY}>
+      <Animation>{frames}</Animation>
+    </Root>
+  );
+}
+
+/**
+ * Shorter version - text types in, then icon animates out
+ */
+export function OpenCodeLogoAnimation() {
+  const frames: JSXElement[] = [];
+  const introFrames = 20;
+  const outroFrames = 20;
+  const total = introFrames + outroFrames;
+  
+  for (let frameIdx = 0; frameIdx < total; frameIdx++) {
+    if (frameIdx < introFrames) {
+      frames.push(renderIntroPage(frameIdx));
+    } else {
+      // Outro: logo animates out
+      const grid = createGrid();
+      const localFrame = frameIdx - introFrames;
+      
+      if (localFrame < 15) {
+        const outProgress = localFrame < 5 ? 0 : (localFrame - 5) / 10;
+        
+        if (outProgress < 0.3) {
+          const color = outProgress < 0.15 ? COLORS.logoStrong : COLORS.logoMuted;
+          renderLogoMark(grid, 24, 6, color, COLORS.shadow, 'large');
+        } else if (outProgress < 0.6) {
+          renderLogoMark(grid, 27, 10, COLORS.logoMuted, COLORS.shadow, 'small');
+        } else if (outProgress < 0.9) {
+          renderLogoMark(grid, 27, 10, COLORS.shadow, COLORS.shadow, 'small');
+        }
+      }
+      
+      const rows = gridToRows(grid);
+      frames.push(
+        <Stack>
+          <Box width={64} height={32} color={COLORS.background} />
+          <Column>{rows}</Column>
+        </Stack>
+      );
+    }
+  }
+  
+  return (
+    <Root delay={FRAME_DELAY}>
+      <Animation>{frames}</Animation>
+    </Root>
+  );
+}
+
+/**
+ * Just the intro page - "opencode" text types in
+ */
+export function OpenCodeIntro() {
+  const frames: JSXElement[] = [];
+  
+  for (let frameIdx = 0; frameIdx < INTRO_FRAMES; frameIdx++) {
+    frames.push(renderIntroPage(frameIdx));
+  }
+  
+  return (
+    <Root delay={FRAME_DELAY}>
+      <Animation>{frames}</Animation>
+    </Root>
+  );
+}
+
+/**
+ * Just the outro page - logo mark animates out
+ */
+export function OpenCodeOutro() {
+  const frames: JSXElement[] = [];
+  
+  for (let frameIdx = 0; frameIdx < OUTRO_FRAMES; frameIdx++) {
+    const grid = createGrid();
+    
+    if (frameIdx < 30) {
+      const outProgress = frameIdx < 10 ? 0 : (frameIdx - 10) / 20;
+      
+      if (outProgress < 0.3) {
+        const color = outProgress < 0.15 ? COLORS.logoStrong : COLORS.logoMuted;
+        renderLogoMark(grid, 24, 6, color, COLORS.shadow, 'large');
+      } else if (outProgress < 0.6) {
+        renderLogoMark(grid, 27, 10, COLORS.logoMuted, COLORS.shadow, 'small');
+      } else if (outProgress < 0.9) {
+        renderLogoMark(grid, 27, 10, COLORS.shadow, COLORS.shadow, 'small');
+      }
+    }
+    
+    const rows = gridToRows(grid);
+    frames.push(
+      <Stack>
+        <Box width={64} height={32} color={COLORS.background} />
+        <Column>{rows}</Column>
+      </Stack>
+    );
+  }
+  
+  return (
+    <Root delay={FRAME_DELAY}>
+      <Animation>{frames}</Animation>
+    </Root>
+  );
+}
+
+// Default export
+export default OpenCodeComplete;

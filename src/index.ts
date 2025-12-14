@@ -22,6 +22,7 @@ import './widgets/Text';
 import './widgets/Marquee';
 import './widgets/Image';
 import './widgets/WrappedText';
+import './widgets/Plot';
 
 // Widget exports for JSX
 export { Root } from './widgets/Root';
@@ -35,6 +36,7 @@ export { Text } from './widgets/Text';
 export { Marquee } from './widgets/Marquee';
 export { Image } from './widgets/Image';
 export { WrappedText } from './widgets/WrappedText';
+export { Plot } from './widgets/Plot';
 
 // Preview (for browser)
 export { renderToCanvas, createPreview } from './preview/Preview';

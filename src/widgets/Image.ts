@@ -159,8 +159,80 @@ function paethPredictor(a: number, b: number, c: number): number {
   return c;
 }
 
+/**
+ * Resize image using nearest-neighbor with area averaging.
+ * Matches Go's github.com/nfnt/resize NearestNeighbor algorithm.
+ */
+function resizeImage(src: DecodedImage, dstW: number, dstH: number): DecodedImage {
+  const { width: srcW, height: srcH, pixels: srcPixels } = src;
+  
+  // No resize needed
+  if (dstW === srcW && dstH === srcH) {
+    return src;
+  }
+  
+  const scaleX = srcW / dstW;
+  const scaleY = srcH / dstH;
+  
+  // Calculate filter length (for downscaling, this determines how many source pixels to average)
+  const filterLengthX = Math.max(Math.ceil(scaleX), 1);
+  const filterLengthY = Math.max(Math.ceil(scaleY), 1);
+  
+  // First pass: resize horizontally
+  const intermediate: Color[] = new Array(srcH * dstW);
+  for (let y = 0; y < srcH; y++) {
+    for (let x = 0; x < dstW; x++) {
+      // Calculate which source pixels to sample (matches Go resize library)
+      const interpX = scaleX * (x + 0.5) - 0.5;
+      const startX = Math.floor(interpX) - Math.floor(filterLengthX / 2) + 1;
+      
+      let r = 0, g = 0, b = 0, a = 0, count = 0;
+      for (let i = 0; i < filterLengthX; i++) {
+        const srcX = Math.max(0, Math.min(srcW - 1, startX + i));
+        const p = srcPixels[y * srcW + srcX];
+        r += p.r; g += p.g; b += p.b; a += p.a;
+        count++;
+      }
+      
+      intermediate[y * dstW + x] = {
+        r: Math.round(r / count),
+        g: Math.round(g / count),
+        b: Math.round(b / count),
+        a: Math.round(a / count),
+      };
+    }
+  }
+  
+  // Second pass: resize vertically
+  const dstPixels: Color[] = new Array(dstH * dstW);
+  for (let y = 0; y < dstH; y++) {
+    for (let x = 0; x < dstW; x++) {
+      const interpY = scaleY * (y + 0.5) - 0.5;
+      const startY = Math.floor(interpY) - Math.floor(filterLengthY / 2) + 1;
+      
+      let r = 0, g = 0, b = 0, a = 0, count = 0;
+      for (let i = 0; i < filterLengthY; i++) {
+        const srcY = Math.max(0, Math.min(srcH - 1, startY + i));
+        const p = intermediate[srcY * dstW + x];
+        r += p.r; g += p.g; b += p.b; a += p.a;
+        count++;
+      }
+      
+      dstPixels[y * dstW + x] = {
+        r: Math.round(r / count),
+        g: Math.round(g / count),
+        b: Math.round(b / count),
+        a: Math.round(a / count),
+      };
+    }
+  }
+  
+  return { width: dstW, height: dstH, pixels: dstPixels };
+}
+
 class ImageWidget implements Widget {
   private imageData: DecodedImage | null = null;
+  private scaledData: DecodedImage | null = null;
   private targetWidth: number | undefined;
   private targetHeight: number | undefined;
   
@@ -172,6 +244,12 @@ class ImageWidget implements Widget {
       const base64 = node.props.src as string;
       if (!base64) return;
       this.imageData = decodePNG(decodeBase64(base64));
+      
+      // Pre-scale image if dimensions specified (matches Pixlet behavior)
+      const { width: dstW, height: dstH } = this.getDisplaySize();
+      if (dstW !== this.imageData.width || dstH !== this.imageData.height) {
+        this.scaledData = resizeImage(this.imageData, dstW, dstH);
+      }
     } catch (e) {
       console.warn('Image decode error:', e instanceof Error ? e.message : e);
     }
@@ -193,14 +271,14 @@ class ImageWidget implements Widget {
   }
   
   paint(buf: PixelBuffer, _bounds: Bounds, _frameIdx: number): void {
-    if (!this.imageData) return;
+    const data = this.scaledData || this.imageData;
+    if (!data) return;
     
-    const { width: dstW, height: dstH } = this.getDisplaySize();
-    const { width: srcW, height: srcH, pixels } = this.imageData;
+    const { width, height, pixels } = data;
     
-    for (let y = 0; y < dstH; y++) {
-      for (let x = 0; x < dstW; x++) {
-        const pixel = pixels[Math.floor(y * srcH / dstH) * srcW + Math.floor(x * srcW / dstW)];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const pixel = pixels[y * width + x];
         if (pixel?.a > 0) buf.setPixel(x, y, pixel);
       }
     }

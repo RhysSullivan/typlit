@@ -117,8 +117,9 @@ export class PixelBuffer {
       this.data[i + 1] = color.g;
       this.data[i + 2] = color.b;
       this.data[i + 3] = color.a;
-    } else if (color.a > 0) {
-      // Alpha blend
+    } else if (color.a > 1) {
+      // Alpha blend - skip alpha=1 as it produces nearly-black pixels that 
+      // Pixlet rounds to pure black
       const dst: Color = {
         r: this.data[i],
         g: this.data[i + 1],
@@ -131,6 +132,7 @@ export class PixelBuffer {
       this.data[i + 2] = blended.b;
       this.data[i + 3] = blended.a;
     }
+    // else: alpha <= 1, treat as fully transparent (don't draw)
   }
   
   /**

@@ -13,99 +13,496 @@ interface RenderResponse {
 
 interface ExampleInfo {
   id: string;
+  displayName: string;
   delay: number;
+  tidbytEnabled: boolean;
 }
 
-// Render frames to a canvas with animation
+// WebGL shaders for LED dot matrix effect with glow
+const VERTEX_SHADER = `
+  attribute vec2 a_position;
+  attribute vec2 a_texCoord;
+  varying vec2 v_texCoord;
+  
+  void main() {
+    gl_Position = vec4(a_position, 0.0, 1.0);
+    v_texCoord = a_texCoord;
+  }
+`;
+
+const FRAGMENT_SHADER = `
+  precision mediump float;
+  
+  varying vec2 v_texCoord;
+  
+  uniform sampler2D u_image;
+  uniform vec2 u_resolution;
+  uniform vec2 u_pixelGrid;
+  uniform float u_dotSize;
+  uniform float u_glowIntensity;
+  uniform float u_glowSize;
+  
+  void main() {
+    vec2 cellSize = u_resolution / u_pixelGrid;
+    vec2 cell = floor(v_texCoord * u_pixelGrid);
+    vec2 cellCenter = (cell + 0.5) / u_pixelGrid;
+    
+    vec4 ledColor = texture2D(u_image, cellCenter);
+    
+    vec2 cellPos = fract(v_texCoord * u_pixelGrid) - 0.5;
+    float dist = length(cellPos);
+    
+    float dotRadius = u_dotSize * 0.5;
+    float dotMask = 1.0 - smoothstep(dotRadius - 0.02, dotRadius + 0.02, dist);
+    
+    float glowRadius = dotRadius * u_glowSize;
+    float glow = 1.0 - smoothstep(0.0, glowRadius, dist);
+    glow = pow(glow, 2.0) * u_glowIntensity;
+    
+    vec3 finalColor = ledColor.rgb * (dotMask + glow * (1.0 - dotMask));
+    
+    float brightness = max(max(ledColor.r, ledColor.g), ledColor.b);
+    float offLedIntensity = 0.03 * dotMask * (1.0 - brightness);
+    finalColor += vec3(offLedIntensity);
+    
+    vec3 bleed = vec3(0.0);
+    float bleedAmount = u_glowIntensity * 0.3;
+    for (float dy = -1.0; dy <= 1.0; dy += 1.0) {
+      for (float dx = -1.0; dx <= 1.0; dx += 1.0) {
+        if (dx == 0.0 && dy == 0.0) continue;
+        vec2 neighborCell = cell + vec2(dx, dy);
+        if (neighborCell.x >= 0.0 && neighborCell.x < u_pixelGrid.x &&
+            neighborCell.y >= 0.0 && neighborCell.y < u_pixelGrid.y) {
+          vec2 neighborCenter = (neighborCell + 0.5) / u_pixelGrid;
+          vec4 neighborColor = texture2D(u_image, neighborCenter);
+          
+          vec2 neighborCellCenter = (neighborCell + 0.5) * cellSize;
+          vec2 fragPos = v_texCoord * u_resolution;
+          float neighborDist = length(fragPos - neighborCellCenter) / length(cellSize);
+          
+          float neighborGlow = exp(-neighborDist * 1.5) * bleedAmount;
+          bleed += neighborColor.rgb * neighborGlow;
+        }
+      }
+    }
+    finalColor += bleed;
+    
+    gl_FragColor = vec4(finalColor, 1.0);
+  }
+`;
+
+interface WebGLContext {
+  gl: WebGLRenderingContext;
+  program: WebGLProgram;
+  texture: WebGLTexture;
+  uniforms: {
+    resolution: WebGLUniformLocation;
+    pixelGrid: WebGLUniformLocation;
+    dotSize: WebGLUniformLocation;
+    glowIntensity: WebGLUniformLocation;
+    glowSize: WebGLUniformLocation;
+  };
+}
+
+function createShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type)!;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const info = gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error('Shader compile error: ' + info);
+  }
+  
+  return shader;
+}
+
+function createProgram(gl: WebGLRenderingContext, vertexShader: WebGLShader, fragmentShader: WebGLShader): WebGLProgram {
+  const program = gl.createProgram()!;
+  gl.attachShader(program, vertexShader);
+  gl.attachShader(program, fragmentShader);
+  gl.linkProgram(program);
+  
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const info = gl.getProgramInfoLog(program);
+    gl.deleteProgram(program);
+    throw new Error('Program link error: ' + info);
+  }
+  
+  return program;
+}
+
+function initWebGL(canvas: HTMLCanvasElement): WebGLContext | null {
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) return null;
+  
+  try {
+    const vertexShader = createShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+    const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    const program = createProgram(gl, vertexShader, fragmentShader);
+    
+    const positionBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      -1, -1,  1, -1,  -1, 1,
+      -1,  1,  1, -1,   1, 1,
+    ]), gl.STATIC_DRAW);
+    
+    const positionLoc = gl.getAttribLocation(program, 'a_position');
+    gl.enableVertexAttribArray(positionLoc);
+    gl.vertexAttribPointer(positionLoc, 2, gl.FLOAT, false, 0, 0);
+    
+    const texCoordBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, texCoordBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      0, 1,  1, 1,  0, 0,
+      0, 0,  1, 1,  1, 0,
+    ]), gl.STATIC_DRAW);
+    
+    const texCoordLoc = gl.getAttribLocation(program, 'a_texCoord');
+    gl.enableVertexAttribArray(texCoordLoc);
+    gl.vertexAttribPointer(texCoordLoc, 2, gl.FLOAT, false, 0, 0);
+    
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    
+    gl.useProgram(program);
+    
+    return {
+      gl,
+      program,
+      texture,
+      uniforms: {
+        resolution: gl.getUniformLocation(program, 'u_resolution')!,
+        pixelGrid: gl.getUniformLocation(program, 'u_pixelGrid')!,
+        dotSize: gl.getUniformLocation(program, 'u_dotSize')!,
+        glowIntensity: gl.getUniformLocation(program, 'u_glowIntensity')!,
+        glowSize: gl.getUniformLocation(program, 'u_glowSize')!,
+      },
+    };
+  } catch (e) {
+    console.warn('WebGL initialization failed:', e);
+    return null;
+  }
+}
+
+// Render frames to a canvas with LED dot matrix effect
+// Returns a cleanup function to stop the animation
 function renderToCanvas(
   canvas: HTMLCanvasElement,
   frames: FrameData[],
   delay: number,
-  scale: number = 8
-) {
+  scale: number = 8,
+  dotSize: number = 0.7,
+  glowIntensity: number = 0.4,
+  glowSize: number = 2.0
+): () => void {
   const width = frames[0]?.width || 64;
   const height = frames[0]?.height || 32;
   
   canvas.width = width * scale;
   canvas.height = height * scale;
-  canvas.style.imageRendering = 'pixelated';
   
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  
-  // Decode all frames
-  const imageDataFrames = frames.map((frame) => {
+  // Decode all frames to Uint8Array
+  const decodedFrames = frames.map((frame) => {
     const binary = atob(frame.data);
-    const bytes = new Uint8ClampedArray(binary.length);
+    const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
-    return new ImageData(bytes, frame.width, frame.height);
+    return bytes;
   });
+  
+  // Try WebGL first
+  const webglCtx = initWebGL(canvas);
   
   let frameIdx = 0;
   let lastTime = 0;
+  let animationId: number;
+  let stopped = false;
   
-  function animate(time: number) {
-    if (time - lastTime >= delay) {
-      lastTime = time;
+  if (webglCtx) {
+    const { gl, uniforms, texture } = webglCtx;
+    
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
+    gl.uniform2f(uniforms.pixelGrid, width, height);
+    gl.uniform1f(uniforms.dotSize, dotSize);
+    gl.uniform1f(uniforms.glowIntensity, glowIntensity);
+    gl.uniform1f(uniforms.glowSize, glowSize);
+    
+    function animateWebGL(time: number) {
+      if (stopped) return;
       
-      const imageData = imageDataFrames[frameIdx];
+      if (time - lastTime >= delay) {
+        lastTime = time;
+        
+        const data = decodedFrames[frameIdx];
+        
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(
+          gl.TEXTURE_2D, 0, gl.RGBA,
+          width, height, 0,
+          gl.RGBA, gl.UNSIGNED_BYTE,
+          data
+        );
+        
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        
+        frameIdx = (frameIdx + 1) % frames.length;
+      }
       
-      // Create temp canvas at native size
-      const tempCanvas = document.createElement('canvas');
-      tempCanvas.width = width;
-      tempCanvas.height = height;
-      const tempCtx = tempCanvas.getContext('2d')!;
-      tempCtx.putImageData(imageData, 0, 0);
-      
-      // Scale up to display canvas
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
-      
-      frameIdx = (frameIdx + 1) % frames.length;
+      animationId = requestAnimationFrame(animateWebGL);
     }
     
-    requestAnimationFrame(animate);
+    animationId = requestAnimationFrame(animateWebGL);
+  } else {
+    // Canvas 2D fallback
+    canvas.style.imageRendering = 'pixelated';
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    
+    const imageDataFrames = decodedFrames.map((bytes) => {
+      return new ImageData(new Uint8ClampedArray(bytes.buffer), width, height);
+    });
+    
+    function animateCanvas(time: number) {
+      if (stopped) return;
+      
+      if (time - lastTime >= delay) {
+        lastTime = time;
+        
+        const imageData = imageDataFrames[frameIdx];
+        
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = width;
+        tempCanvas.height = height;
+        const tempCtx = tempCanvas.getContext('2d')!;
+        tempCtx.putImageData(imageData, 0, 0);
+        
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+        
+        frameIdx = (frameIdx + 1) % frames.length;
+      }
+      
+      animationId = requestAnimationFrame(animateCanvas);
+    }
+    
+    animationId = requestAnimationFrame(animateCanvas);
   }
   
-  requestAnimationFrame(animate);
+  // Return cleanup function
+  return () => {
+    stopped = true;
+    if (animationId) {
+      cancelAnimationFrame(animationId);
+    }
+  };
+}
+
+// State
+let examples: ExampleInfo[] = [];
+let currentExample: ExampleInfo | null = null;
+let cleanup: () => void = () => {};
+
+// URL state management
+function getComponentFromURL(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('component');
+}
+
+function setComponentInURL(id: string): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('component', id);
+  window.history.pushState({}, '', url.toString());
+}
+
+// DOM elements
+const componentList = document.getElementById('component-list')!;
+const toolbarEl = document.getElementById('toolbar') as HTMLDivElement;
+const componentName = document.getElementById('component-name')!;
+const reloadBtn = document.getElementById('reload-btn') as HTMLButtonElement;
+const pushBtn = document.getElementById('push-btn') as HTMLButtonElement;
+const previewArea = document.getElementById('preview-area')!;
+
+async function pushToTidbyt(id: string, button: HTMLButtonElement) {
+  const originalText = button.textContent;
+  button.textContent = 'Sending...';
+  button.disabled = true;
+  
+  try {
+    const res = await fetch(`/api/push/${id}`, { method: 'POST' });
+    const data = await res.json();
+    
+    if (res.ok) {
+      button.textContent = 'Sent!';
+      button.style.background = '#16a34a';
+      setTimeout(() => {
+        button.textContent = originalText;
+        button.style.background = '';
+        button.disabled = false;
+      }, 2000);
+    } else {
+      button.textContent = 'Error';
+      button.style.background = '#dc2626';
+      console.error('Push failed:', data.error);
+      setTimeout(() => {
+        button.textContent = originalText;
+        button.style.background = '';
+        button.disabled = false;
+      }, 2000);
+    }
+  } catch (e) {
+    button.textContent = 'Error';
+    button.style.background = '#dc2626';
+    console.error('Push error:', e);
+    setTimeout(() => {
+      button.textContent = originalText;
+      button.style.background = '';
+      button.disabled = false;
+    }, 2000);
+  }
+}
+
+async function loadExample(example: ExampleInfo, updateURL: boolean = true): Promise<void> {
+  // Clean up previous animation
+  cleanup();
+  
+  // Update UI state
+  currentExample = example;
+  
+  // Update URL
+  if (updateURL) {
+    setComponentInURL(example.id);
+  }
+  
+  // Update sidebar selection
+  document.querySelectorAll('.component-item').forEach(el => {
+    el.classList.toggle('active', el.getAttribute('data-id') === example.id);
+  });
+  
+  // Show toolbar
+  toolbarEl.style.display = 'flex';
+  componentName.textContent = example.displayName;
+  pushBtn.style.display = example.tidbytEnabled ? 'block' : 'none';
+  
+  // Show loading state
+  reloadBtn.disabled = true;
+  reloadBtn.textContent = 'Loading...';
+  
+  // Create canvas
+  previewArea.innerHTML = '';
+  const wrapper = document.createElement('div');
+  wrapper.className = 'preview-wrapper';
+  
+  const canvas = document.createElement('canvas');
+  wrapper.appendChild(canvas);
+  previewArea.appendChild(wrapper);
+  
+  try {
+    const res = await fetch(`/api/render/${example.id}`);
+    if (!res.ok) {
+      console.error(`Failed to render ${example.id}:`, await res.text());
+      previewArea.innerHTML = `
+        <div class="empty-state">
+          <h3>Failed to load</h3>
+          <p>Could not render ${example.displayName}</p>
+        </div>
+      `;
+      reloadBtn.textContent = 'Reload';
+      reloadBtn.disabled = false;
+      return;
+    }
+    
+    const data: RenderResponse = await res.json();
+    cleanup = renderToCanvas(canvas, data.frames, data.delay, 8);
+    
+    // Add frame info
+    const frameInfo = document.createElement('div');
+    frameInfo.className = 'frame-info';
+    frameInfo.textContent = `${data.frames.length} frame${data.frames.length !== 1 ? 's' : ''} @ ${data.delay}ms`;
+    wrapper.appendChild(frameInfo);
+    
+    reloadBtn.textContent = 'Reload';
+    reloadBtn.disabled = false;
+  } catch (e) {
+    console.error(`Error rendering ${example.id}:`, e);
+    previewArea.innerHTML = `
+      <div class="empty-state">
+        <h3>Error</h3>
+        <p>Failed to render component</p>
+      </div>
+    `;
+    reloadBtn.textContent = 'Reload';
+    reloadBtn.disabled = false;
+  }
+}
+
+function renderSidebar() {
+  componentList.innerHTML = '';
+  
+  for (const example of examples) {
+    const item = document.createElement('div');
+    item.className = 'component-item';
+    item.setAttribute('data-id', example.id);
+    item.textContent = example.displayName;
+    item.onclick = () => loadExample(example);
+    componentList.appendChild(item);
+  }
 }
 
 async function main() {
-  const container = document.getElementById('examples')!;
-  
   // Fetch available examples
   const examplesRes = await fetch('/api/examples');
-  const examples: ExampleInfo[] = await examplesRes.json();
+  examples = await examplesRes.json();
   
-  // Render each example
-  for (const { id, delay } of examples) {
-    const div = document.createElement('div');
-    div.className = 'preview-container';
-    
-    const canvas = document.createElement('canvas');
-    const label = document.createElement('div');
-    label.className = 'label';
-    label.textContent = id.replace(/-/g, ' ');
-    
-    div.appendChild(canvas);
-    div.appendChild(label);
-    container.appendChild(div);
-    
-    // Fetch rendered frames from server
-    try {
-      const res = await fetch(`/api/render/${id}`);
-      if (!res.ok) {
-        console.error(`Failed to render ${id}:`, await res.text());
-        continue;
-      }
-      
-      const data: RenderResponse = await res.json();
-      renderToCanvas(canvas, data.frames, data.delay, 8);
-    } catch (e) {
-      console.error(`Error rendering ${id}:`, e);
+  // Render sidebar
+  renderSidebar();
+  
+  // Setup reload button
+  reloadBtn.onclick = () => {
+    if (currentExample) {
+      loadExample(currentExample);
     }
+  };
+  
+  // Setup push button
+  pushBtn.onclick = () => {
+    if (currentExample) {
+      pushToTidbyt(currentExample.id, pushBtn);
+    }
+  };
+  
+  // Handle browser back/forward navigation
+  window.addEventListener('popstate', () => {
+    const componentId = getComponentFromURL();
+    if (componentId) {
+      const example = examples.find(e => e.id === componentId);
+      if (example) {
+        loadExample(example, false);
+      }
+    }
+  });
+  
+  // Load component from URL or first example by default
+  const componentId = getComponentFromURL();
+  if (componentId) {
+    const example = examples.find(e => e.id === componentId);
+    if (example) {
+      loadExample(example, false);
+    } else if (examples.length > 0) {
+      loadExample(examples[0]);
+    }
+  } else if (examples.length > 0) {
+    loadExample(examples[0]);
   }
 }
 
