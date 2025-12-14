@@ -1,5 +1,6 @@
 import index from "./index.html";
 import { join } from "path";
+import { watch } from "fs";
 import { render, loadBuiltinFonts } from "./src";
 import { GitHubStargazerDemo } from "./examples/github-stargazer";
 import { HelloWorld, BlinkingClock, ColorBoxes, ScrollingText, VerticalScroll, StackedLayers, TinyText } from "./examples/hello";
@@ -20,6 +21,47 @@ import { ConfigurableClockDemo, ConfigurableClockCustom, clockSchema } from "./e
 import sharp from "sharp";
 import GIFEncoder from "gif-encoder-2";
 import { extractSchemaMetadata, type SchemaField } from "./src/schema";
+
+// SSE clients for hot reload
+const sseClients = new Set<ReadableStreamDefaultController>();
+
+// File watcher for examples directory
+const examplesDir = join(import.meta.dir, "examples");
+const srcDir = join(import.meta.dir, "src");
+
+function notifyClients(filename: string) {
+  const message = `data: ${JSON.stringify({ type: "change", file: filename })}\n\n`;
+  for (const controller of sseClients) {
+    try {
+      controller.enqueue(new TextEncoder().encode(message));
+    } catch {
+      sseClients.delete(controller);
+    }
+  }
+}
+
+// Watch examples and src directories for changes
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+function handleFileChange(filename: string) {
+  // Debounce rapid changes
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    console.log(`File changed: ${filename}`);
+    notifyClients(filename);
+  }, 100);
+}
+
+watch(examplesDir, { recursive: true }, (event, filename) => {
+  if (filename && (filename.endsWith(".tsx") || filename.endsWith(".ts"))) {
+    handleFileChange(filename);
+  }
+});
+
+watch(srcDir, { recursive: true }, (event, filename) => {
+  if (filename && (filename.endsWith(".tsx") || filename.endsWith(".ts"))) {
+    handleFileChange(filename);
+  }
+});
 
 const port = process.env.PORT ? parseInt(process.env.PORT) : 3456;
 
@@ -241,6 +283,28 @@ Bun.serve({
         });
       }
       return new Response("Font not found", { status: 404 });
+    },
+    
+    // SSE endpoint for hot reload
+    "/api/watch": () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          sseClients.add(controller);
+          // Send initial connection message
+          controller.enqueue(new TextEncoder().encode("data: {\"type\":\"connected\"}\n\n"));
+        },
+        cancel(controller) {
+          sseClients.delete(controller);
+        },
+      });
+      
+      return new Response(stream, {
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          "Connection": "keep-alive",
+        },
+      });
     },
     
     // List available examples

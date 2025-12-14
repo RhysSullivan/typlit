@@ -148,6 +148,88 @@
       color: #555;
       font-variant-numeric: tabular-nums;
     }
+    .frame-indicator {
+      display: inline-block;
+      min-width: 70px;
+      text-align: right;
+    }
+    
+    /* Playback controls */
+    .playback-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      max-width: 512px;
+      padding: 0 4px;
+    }
+    .play-pause-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #252532;
+      border: 1px solid #333;
+      color: #aaa;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .play-pause-btn:hover {
+      background: #2a2a3a;
+      color: #fff;
+      border-color: #444;
+    }
+    .play-pause-btn svg {
+      width: 14px;
+      height: 14px;
+      fill: currentColor;
+    }
+    .scrubber-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .scrubber {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      background: #252532;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #3b82f6;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+    .scrubber::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+    .scrubber::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #3b82f6;
+      border: none;
+      cursor: pointer;
+    }
+    .frame-counter {
+      font-size: 11px;
+      color: #555;
+      font-variant-numeric: tabular-nums;
+      min-width: 60px;
+      text-align: right;
+    }
     .payload-warning {
       font-size: 11px;
       color: #ef4444;

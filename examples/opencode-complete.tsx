@@ -546,7 +546,7 @@ function renderCostPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
         <Column mainAlign="center" crossAlign="center" expanded>
           <Text content={costStr} color={costColor} font="tom-thumb" />
           <Box height={2} />
-          <Text content="cost" color={labelColor} font="tom-thumb" />
+          <Text content="in token spend" color={labelColor} font="tom-thumb" />
         </Column>
       </Box>
     </Stack>

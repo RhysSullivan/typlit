@@ -205,8 +205,19 @@ function initWebGL(canvas: HTMLCanvasElement): WebGLContext | null {
   }
 }
 
+// Animation controller interface for external control
+interface AnimationController {
+  cleanup: () => void;
+  setPlaying: (playing: boolean) => void;
+  isPlaying: () => boolean;
+  setFrame: (frameIdx: number) => void;
+  getFrame: () => number;
+  getFrameCount: () => number;
+  onFrameChange: (callback: (frameIdx: number) => void) => void;
+}
+
 // Render frames to a canvas with LED dot matrix effect
-// Returns a cleanup function to stop the animation
+// Returns an animation controller for external control
 function renderToCanvas(
   canvas: HTMLCanvasElement,
   frames: FrameData[],
@@ -215,7 +226,7 @@ function renderToCanvas(
   dotSize: number = 0.7,
   glowIntensity: number = 0.4,
   glowSize: number = 2.0
-): () => void {
+): AnimationController {
   const width = frames[0]?.width || 64;
   const height = frames[0]?.height || 32;
   
@@ -239,9 +250,44 @@ function renderToCanvas(
   let lastTime = 0;
   let animationId: number;
   let stopped = false;
+  let playing = true;
+  let frameChangeCallback: ((frameIdx: number) => void) | null = null;
+  
+  // Function to render a specific frame
+  function renderFrame(idx: number) {
+    if (webglCtx) {
+      const { gl, texture } = webglCtx;
+      const data = decodedFrames[idx];
+      
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(
+        gl.TEXTURE_2D, 0, gl.RGBA,
+        width, height, 0,
+        gl.RGBA, gl.UNSIGNED_BYTE,
+        data
+      );
+      
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    } else {
+      const ctx = canvas.getContext('2d')!;
+      const bytes = decodedFrames[idx];
+      const imageData = new ImageData(new Uint8ClampedArray(bytes.buffer), width, height);
+      
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = width;
+      tempCanvas.height = height;
+      const tempCtx = tempCanvas.getContext('2d')!;
+      tempCtx.putImageData(imageData, 0, 0);
+      
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
+    }
+  }
   
   if (webglCtx) {
-    const { gl, uniforms, texture } = webglCtx;
+    const { gl, uniforms } = webglCtx;
     
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
@@ -249,76 +295,61 @@ function renderToCanvas(
     gl.uniform1f(uniforms.dotSize, dotSize);
     gl.uniform1f(uniforms.glowIntensity, glowIntensity);
     gl.uniform1f(uniforms.glowSize, glowSize);
-    
-    function animateWebGL(time: number) {
-      if (stopped) return;
-      
-      if (time - lastTime >= delay) {
-        lastTime = time;
-        
-        const data = decodedFrames[frameIdx];
-        
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texImage2D(
-          gl.TEXTURE_2D, 0, gl.RGBA,
-          width, height, 0,
-          gl.RGBA, gl.UNSIGNED_BYTE,
-          data
-        );
-        
-        gl.clearColor(0, 0, 0, 1);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-        
-        frameIdx = (frameIdx + 1) % frames.length;
-      }
-      
-      animationId = requestAnimationFrame(animateWebGL);
-    }
-    
-    animationId = requestAnimationFrame(animateWebGL);
   } else {
-    // Canvas 2D fallback
+    // Canvas 2D fallback setup
     canvas.style.imageRendering = 'pixelated';
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
-    
-    const imageDataFrames = decodedFrames.map((bytes) => {
-      return new ImageData(new Uint8ClampedArray(bytes.buffer), width, height);
-    });
-    
-    function animateCanvas(time: number) {
-      if (stopped) return;
-      
-      if (time - lastTime >= delay) {
-        lastTime = time;
-        
-        const imageData = imageDataFrames[frameIdx];
-        
-        const tempCanvas = document.createElement('canvas');
-        tempCanvas.width = width;
-        tempCanvas.height = height;
-        const tempCtx = tempCanvas.getContext('2d')!;
-        tempCtx.putImageData(imageData, 0, 0);
-        
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(tempCanvas, 0, 0, canvas.width, canvas.height);
-        
-        frameIdx = (frameIdx + 1) % frames.length;
-      }
-      
-      animationId = requestAnimationFrame(animateCanvas);
-    }
-    
-    animationId = requestAnimationFrame(animateCanvas);
   }
   
-  // Return cleanup function
-  return () => {
-    stopped = true;
-    if (animationId) {
-      cancelAnimationFrame(animationId);
+  function animate(time: number) {
+    if (stopped) return;
+    
+    if (playing && time - lastTime >= delay) {
+      lastTime = time;
+      
+      renderFrame(frameIdx);
+      
+      frameIdx = (frameIdx + 1) % frames.length;
+      if (frameChangeCallback) {
+        frameChangeCallback(frameIdx);
+      }
     }
+    
+    animationId = requestAnimationFrame(animate);
+  }
+  
+  // Render first frame immediately
+  renderFrame(frameIdx);
+  animationId = requestAnimationFrame(animate);
+  
+  // Return animation controller
+  return {
+    cleanup: () => {
+      stopped = true;
+      if (animationId) {
+        cancelAnimationFrame(animationId);
+      }
+    },
+    setPlaying: (newPlaying: boolean) => {
+      playing = newPlaying;
+      if (playing) {
+        lastTime = 0; // Reset to avoid immediate jump
+      }
+    },
+    isPlaying: () => playing,
+    setFrame: (newFrameIdx: number) => {
+      frameIdx = Math.max(0, Math.min(frames.length - 1, newFrameIdx));
+      renderFrame(frameIdx);
+      if (frameChangeCallback) {
+        frameChangeCallback(frameIdx);
+      }
+    },
+    getFrame: () => frameIdx,
+    getFrameCount: () => frames.length,
+    onFrameChange: (callback: (frameIdx: number) => void) => {
+      frameChangeCallback = callback;
+    },
   };
 }
 
@@ -326,7 +357,7 @@ function renderToCanvas(
 let examples: ExampleInfo[] = [];
 let currentExample: ExampleInfo | null = null;
 let currentConfig: Record<string, any> = {};
-let cleanup: () => void = () => {};
+let animationController: AnimationController | null = null;
 let currentPayloadSize: { bytes: number; maxBytes: number } | null = null;
 
 // URL state management
@@ -338,7 +369,34 @@ function getComponentFromURL(): string | null {
 function setComponentInURL(id: string): void {
   const url = new URL(window.location.href);
   url.searchParams.set('component', id);
-  window.history.pushState({}, '', url.toString());
+  window.history.replaceState({}, '', url.toString());
+}
+
+interface PlaybackState {
+  frame: number;
+  paused: boolean;
+}
+
+function getPlaybackStateFromURL(): PlaybackState {
+  const params = new URLSearchParams(window.location.search);
+  const frame = parseInt(params.get('frame') || '0', 10);
+  const paused = params.get('paused') === '1';
+  return { frame: isNaN(frame) ? 0 : frame, paused };
+}
+
+function setPlaybackStateInURL(state: PlaybackState): void {
+  const url = new URL(window.location.href);
+  if (state.frame > 0) {
+    url.searchParams.set('frame', String(state.frame));
+  } else {
+    url.searchParams.delete('frame');
+  }
+  if (state.paused) {
+    url.searchParams.set('paused', '1');
+  } else {
+    url.searchParams.delete('paused');
+  }
+  window.history.replaceState({}, '', url.toString());
 }
 
 // DOM elements
@@ -506,8 +564,6 @@ async function pushToTidbyt(id: string, button: HTMLButtonElement) {
 }
 
 async function loadExample(example: ExampleInfo, updateURL: boolean = true, config?: Record<string, any>): Promise<void> {
-  // Clean up previous animation
-  cleanup();
   
   // Update UI state
   currentExample = example;
@@ -555,15 +611,6 @@ async function loadExample(example: ExampleInfo, updateURL: boolean = true, conf
   reloadBtn.disabled = true;
   reloadBtn.textContent = 'Loading...';
   
-  // Create canvas
-  previewArea.innerHTML = '';
-  const wrapper = document.createElement('div');
-  wrapper.className = 'preview-wrapper';
-  
-  const canvas = document.createElement('canvas');
-  wrapper.appendChild(canvas);
-  previewArea.appendChild(wrapper);
-  
   try {
     // Build URL with config params if schema exists
     let url = `/api/render/${example.id}`;
@@ -595,7 +642,23 @@ async function loadExample(example: ExampleInfo, updateURL: boolean = true, conf
     }
     
     const data: RenderResponse = await res.json();
-    cleanup = renderToCanvas(canvas, data.frames, data.delay, 8);
+    
+    // Clean up previous animation and clear preview only after successful fetch
+    if (animationController) {
+      animationController.cleanup();
+      animationController = null;
+    }
+    
+    // Create new canvas
+    previewArea.innerHTML = '';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'preview-wrapper';
+    
+    const canvas = document.createElement('canvas');
+    wrapper.appendChild(canvas);
+    previewArea.appendChild(wrapper);
+    
+    animationController = renderToCanvas(canvas, data.frames, data.delay, 8);
     
     // Store payload size for push button logic
     if (data.payloadSizeBytes !== undefined && data.maxPayloadSizeBytes !== undefined) {
@@ -604,13 +667,145 @@ async function loadExample(example: ExampleInfo, updateURL: boolean = true, conf
       currentPayloadSize = null;
     }
     
+    // Add playback controls (only if more than 1 frame)
+    const frameCount = animationController.getFrameCount();
+    
+    // Restore playback state from URL
+    const playbackState = getPlaybackStateFromURL();
+    const initialFrame = Math.min(playbackState.frame, frameCount - 1);
+    const initialPaused = playbackState.paused;
+    
+    // Set initial state
+    if (initialFrame > 0) {
+      animationController.setFrame(initialFrame);
+    }
+    if (initialPaused && frameCount > 1) {
+      animationController.setPlaying(false);
+    }
+    
     // Add frame info with payload size
     const frameInfo = document.createElement('div');
     frameInfo.className = 'frame-info';
     const sizeKB = data.payloadSizeBytes ? (data.payloadSizeBytes / 1024).toFixed(1) : '?';
     const maxKB = data.maxPayloadSizeBytes ? (data.maxPayloadSizeBytes / 1024).toFixed(0) : '128';
     const isOverLimit = data.payloadSizeBytes && data.maxPayloadSizeBytes && data.payloadSizeBytes > data.maxPayloadSizeBytes;
-    frameInfo.innerHTML = `${data.frames.length} frame${data.frames.length !== 1 ? 's' : ''} @ ${data.delay}ms | <span style="color: ${isOverLimit ? '#ef4444' : '#6b7280'}">${sizeKB}KB${isOverLimit ? ` (max ${maxKB}KB)` : ''}</span>`;
+    
+    // Create frame indicator span (only for multi-frame animations)
+    const frameIndicator = document.createElement('span');
+    frameIndicator.className = 'frame-indicator';
+    
+    function updateFrameInfo(currentFrame: number) {
+      if (frameCount > 1) {
+        frameIndicator.textContent = `frame ${currentFrame + 1}`;
+      }
+    }
+    
+    // Build frame info content
+    const sizeColor = isOverLimit ? '#ef4444' : '#6b7280';
+    const sizeText = `<span style="color: ${sizeColor}">${sizeKB}KB${isOverLimit ? ` (max ${maxKB}KB)` : ''}</span>`;
+    frameInfo.innerHTML = `${frameCount} frame${frameCount !== 1 ? 's' : ''} @ ${data.delay}ms | ${sizeText}`;
+    if (frameCount > 1) {
+      frameInfo.appendChild(document.createTextNode(' | '));
+      frameInfo.appendChild(frameIndicator);
+    }
+    updateFrameInfo(initialFrame);
+    
+    if (frameCount > 1) {
+      const playbackControls = document.createElement('div');
+      playbackControls.className = 'playback-controls';
+      
+      const playIcon = `<svg viewBox="0 0 24 24"><polygon points="5,3 19,12 5,21"/></svg>`;
+      const pauseIcon = `<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`;
+      
+      // Play/Pause button
+      const playPauseBtn = document.createElement('button');
+      playPauseBtn.className = 'play-pause-btn';
+      playPauseBtn.innerHTML = initialPaused ? playIcon : pauseIcon;
+      playPauseBtn.title = initialPaused ? 'Play' : 'Pause';
+      
+      playPauseBtn.onclick = () => {
+        const isPlaying = animationController!.isPlaying();
+        animationController!.setPlaying(!isPlaying);
+        playPauseBtn.innerHTML = isPlaying ? playIcon : pauseIcon;
+        playPauseBtn.title = isPlaying ? 'Play' : 'Pause';
+        // Update URL state
+        setPlaybackStateInURL({
+          frame: animationController!.getFrame(),
+          paused: isPlaying, // isPlaying was the state before toggle
+        });
+      };
+      
+      // Scrubber container
+      const scrubberContainer = document.createElement('div');
+      scrubberContainer.className = 'scrubber-container';
+      
+      // Scrubber input
+      const scrubber = document.createElement('input');
+      scrubber.type = 'range';
+      scrubber.className = 'scrubber';
+      scrubber.min = '0';
+      scrubber.max = String(frameCount - 1);
+      scrubber.value = String(initialFrame);
+      
+      // Frame counter
+      const frameCounter = document.createElement('span');
+      frameCounter.className = 'frame-counter';
+      frameCounter.textContent = `${initialFrame + 1} / ${frameCount}`;
+      
+      // Scrubber interaction
+      let wasPausedByScrub = false;
+      
+      scrubber.oninput = () => {
+        const frame = parseInt(scrubber.value, 10);
+        animationController!.setFrame(frame);
+        frameCounter.textContent = `${frame + 1} / ${frameCount}`;
+        updateFrameInfo(frame);
+        // Update URL with current frame
+        setPlaybackStateInURL({
+          frame,
+          paused: !animationController!.isPlaying(),
+        });
+      };
+      
+      scrubber.onmousedown = () => {
+        if (animationController!.isPlaying()) {
+          wasPausedByScrub = true;
+          animationController!.setPlaying(false);
+          playPauseBtn.innerHTML = playIcon;
+          playPauseBtn.title = 'Play';
+        }
+      };
+      
+      scrubber.onmouseup = () => {
+        if (wasPausedByScrub) {
+          wasPausedByScrub = false;
+          animationController!.setPlaying(true);
+          playPauseBtn.innerHTML = pauseIcon;
+          playPauseBtn.title = 'Pause';
+          // Update URL - now playing again
+          setPlaybackStateInURL({
+            frame: animationController!.getFrame(),
+            paused: false,
+          });
+        }
+      };
+      
+      // Update scrubber when animation plays
+      animationController.onFrameChange((idx) => {
+        scrubber.value = String(idx);
+        frameCounter.textContent = `${idx + 1} / ${frameCount}`;
+        updateFrameInfo(idx);
+      });
+      
+      scrubberContainer.appendChild(scrubber);
+      scrubberContainer.appendChild(frameCounter);
+      
+      playbackControls.appendChild(playPauseBtn);
+      playbackControls.appendChild(scrubberContainer);
+      
+      wrapper.appendChild(playbackControls);
+    }
+    
     wrapper.appendChild(frameInfo);
     
     // Show warning if over limit
@@ -660,7 +855,7 @@ async function main() {
   // Setup reload button
   reloadBtn.onclick = () => {
     if (currentExample) {
-      loadExample(currentExample);
+      loadExample(currentExample, false, currentConfig);
     }
   };
   
@@ -682,6 +877,9 @@ async function main() {
     }
   });
   
+  // Setup hot reload via SSE
+  setupHotReload();
+  
   // Load component from URL or first example by default
   const componentId = getComponentFromURL();
   if (componentId) {
@@ -694,6 +892,28 @@ async function main() {
   } else if (examples.length > 0) {
     loadExample(examples[0]);
   }
+}
+
+function setupHotReload() {
+  const eventSource = new EventSource('/api/watch');
+  
+  eventSource.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'change' && currentExample) {
+        console.log(`[HMR] File changed: ${data.file}, reloading...`);
+        // Reload current example, preserving config and playback state
+        loadExample(currentExample, false, currentConfig);
+      }
+    } catch (e) {
+      console.error('[HMR] Error parsing message:', e);
+    }
+  };
+  
+  eventSource.onerror = () => {
+    console.log('[HMR] Connection lost, reconnecting...');
+    // EventSource automatically reconnects
+  };
 }
 
 main();
