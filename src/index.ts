@@ -1,9 +1,23 @@
 // Core
 export { PixelBuffer } from './core/PixelBuffer';
-export { render, renderToImageData } from './core/render';
-export type { Widget, Bounds, Color, MainAlign, CrossAlign } from './core/types';
+export { render, renderToImageData, renderWithTimeline } from './core/render';
+export type { Widget, Bounds, Color, MainAlign, CrossAlign, TimelineSegment, TimelineSegmentType } from './core/types';
+export type { RenderOptions, RenderResult } from './core/render';
 export { parseColor, Colors } from './core/color';
 export type { ColorString, ColorName, HexColor } from './core/color';
+
+// Timing system
+export {
+  DEFAULT_FPS,
+  toFrames,
+  framesToSeconds,
+  framesToMs,
+  formatTime,
+  fpsToDelay,
+  delayToFps,
+  parseDuration,
+} from './core/timing';
+export type { Duration, TimingConfig } from './core/timing';
 
 // ASCII rendering (for debugging and CLI visualization)
 export { toAscii, toBlocks, printBuffer, printBlocks } from './core/ascii';
@@ -28,6 +42,7 @@ import './widgets/Image';
 import './widgets/WrappedText';
 import './widgets/Plot';
 import './widgets/Circle';
+import './widgets/Hold';
 
 // Widget exports for JSX
 export { Root } from './widgets/Root';
@@ -43,9 +58,11 @@ export { Image } from './widgets/Image';
 export { WrappedText } from './widgets/WrappedText';
 export { Plot } from './widgets/Plot';
 export { Circle } from './widgets/Circle';
+export { Hold } from './widgets/Hold';
 
 // Preview (for browser)
 export { renderToCanvas, createPreview } from './preview/Preview';
+export type { PreviewOptions, PreviewResult, FrameInfo } from './preview/Preview';
 
 // Re-export JSX types
 export type { JSXElement } from './jsx-runtime';
@@ -60,6 +77,7 @@ export {
   datetime,
   location,
   photo,
+  duration,
   extractSchemaMetadata,
   z,
 } from './schema';

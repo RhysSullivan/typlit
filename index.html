@@ -40,6 +40,19 @@
       font-size: 11px;
       color: #555;
     }
+    .api-links {
+      margin-top: 10px;
+      display: flex;
+      gap: 12px;
+    }
+    .api-links a {
+      font-size: 11px;
+      color: #3b82f6;
+      text-decoration: none;
+    }
+    .api-links a:hover {
+      text-decoration: underline;
+    }
     .component-list {
       flex: 1;
       overflow-y: auto;
@@ -409,6 +422,10 @@
     <div class="sidebar-header">
       <h1>Typlit</h1>
       <p>Component Preview</p>
+      <div class="api-links">
+        <a href="/openapi" target="_blank">API Docs</a>
+        <a href="/openapi/json" target="_blank">OpenAPI JSON</a>
+      </div>
     </div>
     <nav class="component-list" id="component-list"></nav>
   </aside>
@@ -431,6 +448,6 @@
     </div>
   </main>
   
-  <script type="module" src="./frontend.tsx"></script>
+  <script type="module" src="./src/frontend/index.ts"></script>
 </body>
 </html>

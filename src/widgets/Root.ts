@@ -1,27 +1,47 @@
-import type { Widget, Bounds } from '../core/types';
+import type { Widget, Bounds, TimelineSegment } from '../core/types';
 import type { PixelBuffer } from '../core/PixelBuffer';
 import { registerWidget, buildWidget, type WidgetNode } from '../core/render';
 import { parseColor, type ColorString } from '../core/color';
+import { DEFAULT_FPS, delayToFps, fpsToDelay, type TimingConfig } from '../core/timing';
 
 export interface RootProps {
-  delay?: number;      // Frame delay in milliseconds
-  maxAge?: number;     // Expiration time in seconds
-  background?: ColorString; // Background color (default transparent)
+  /** Frames per second for the animation (default: 20) */
+  fps?: number;
+  /** @deprecated Use fps instead. Frame delay in milliseconds. */
+  delay?: number;
+  /** Expiration time in seconds (metadata for Tidbyt) */
+  maxAge?: number;
+  /** Background color (default transparent) */
+  background?: ColorString;
   children?: any;
 }
 
 class RootWidget implements Widget {
   private child: Widget | null;
-  private delay: number;
+  private fps: number;
   private background: ColorString | undefined;
   
   constructor(node: WidgetNode) {
-    this.delay = node.props.delay ?? 50;
+    // Support both fps (new) and delay (deprecated)
+    if (node.props.fps != null) {
+      this.fps = node.props.fps;
+    } else if (node.props.delay != null) {
+      // Convert legacy delay to fps
+      this.fps = delayToFps(node.props.delay);
+    } else {
+      this.fps = DEFAULT_FPS;
+    }
+    
     this.background = node.props.background;
     this.child = node.children[0] ? buildWidget(node.children[0]) : null;
+    
+    // Propagate timing to children
+    if (this.child?.setTiming) {
+      this.child.setTiming({ fps: this.fps });
+    }
   }
   
-  paintBounds(bounds: Bounds, frameIdx: number): Bounds {
+  paintBounds(bounds: Bounds, _frameIdx: number): Bounds {
     return bounds;
   }
   
@@ -42,8 +62,29 @@ class RootWidget implements Widget {
     return this.child?.frameCount() ?? 1;
   }
   
+  getTimeline(): TimelineSegment[] {
+    return this.child?.getTimeline?.() ?? [{
+      type: 'animate',
+      startFrame: 0,
+      endFrame: this.frameCount() - 1,
+    }];
+  }
+  
+  setTiming(config: TimingConfig): void {
+    this.fps = config.fps;
+    if (this.child?.setTiming) {
+      this.child.setTiming(config);
+    }
+  }
+  
+  /** Get the configured fps */
+  getFps(): number {
+    return this.fps;
+  }
+  
+  /** @deprecated Use getFps() instead. Get delay between frames in ms. */
   getDelay(): number {
-    return this.delay;
+    return fpsToDelay(this.fps);
   }
 }
 

@@ -4,7 +4,7 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "bun run --hot server.tsx --port 3456",
+    "dev": "bun run --hot src/server/index.ts",
     "test": "bun test"
   },
   "devDependencies": {
@@ -12,6 +12,8 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
+    "@elysiajs/openapi": "^1.4.11",
+    "elysia": "^1.4.19",
     "gif-encoder-2": "^1.0.5",
     "sharp": "^0.34.5",
     "zod": "^4.1.13"

@@ -1,7 +1,8 @@
 import type { JSXElement } from '../jsx-runtime';
-import type { Widget, Bounds } from './types';
+import type { Widget, Bounds, TimelineSegment } from './types';
 import { PixelBuffer } from './PixelBuffer';
 import { DEFAULT_WIDTH, DEFAULT_HEIGHT } from './types';
+import { DEFAULT_FPS, fpsToDelay, type TimingConfig } from './timing';
 
 // Widget node after JSX resolution
 export interface WidgetNode {
@@ -74,6 +75,25 @@ export interface RenderOptions {
   height?: number;
   maxFrames?: number;
   background?: string;
+  /** Frames per second - used for timing calculations (default: 20) */
+  fps?: number;
+}
+
+/**
+ * Result of rendering an animation.
+ * Includes frames, timeline metadata, and timing information.
+ */
+export interface RenderResult {
+  /** Rendered pixel buffers, one per frame */
+  frames: PixelBuffer[];
+  /** Timeline segments for scrubber visualization */
+  timeline: TimelineSegment[];
+  /** Frames per second */
+  fps: number;
+  /** Total duration in seconds */
+  totalDuration: number;
+  /** Delay between frames in milliseconds (for playback) */
+  delay: number;
 }
 
 /**
@@ -118,6 +138,79 @@ export async function render(
   }
   
   return frames;
+}
+
+/**
+ * Render a JSX element with full timeline and timing information.
+ * Use this for preview systems that need scrubber data.
+ */
+export async function renderWithTimeline(
+  element: JSXElement,
+  options: RenderOptions = {}
+): Promise<RenderResult> {
+  const {
+    width = DEFAULT_WIDTH,
+    height = DEFAULT_HEIGHT,
+    maxFrames = 2000,
+    fps = DEFAULT_FPS,
+  } = options;
+  
+  // Resolve async components
+  const tree = await resolveTree(element);
+  if (!tree) {
+    const emptyBuf = new PixelBuffer(width, height);
+    return {
+      frames: [emptyBuf],
+      timeline: [{ type: 'animate', startFrame: 0, endFrame: 0 }],
+      fps,
+      totalDuration: fpsToDelay(fps) / 1000,
+      delay: fpsToDelay(fps),
+    };
+  }
+  
+  // Build widget instance
+  const widget = buildWidget(tree);
+  
+  // Set timing config on widgets that support it
+  const timingConfig: TimingConfig = { fps };
+  if (widget.setTiming) {
+    widget.setTiming(timingConfig);
+  }
+  
+  // Determine frame count
+  let frameCount = widget.frameCount();
+  if (frameCount > maxFrames) {
+    frameCount = maxFrames;
+  }
+  
+  // Get timeline segments from widget
+  const timeline: TimelineSegment[] = widget.getTimeline?.() ?? [{
+    type: 'animate',
+    startFrame: 0,
+    endFrame: frameCount - 1,
+  }];
+  
+  // Render each frame
+  const frames: PixelBuffer[] = [];
+  const bounds: Bounds = { x: 0, y: 0, width, height };
+  
+  for (let i = 0; i < frameCount; i++) {
+    const buf = new PixelBuffer(width, height);
+    buf.fillRect(0, 0, width, height, { r: 0, g: 0, b: 0, a: 255 });
+    widget.paint(buf, bounds, i);
+    frames.push(buf);
+  }
+  
+  const delay = fpsToDelay(fps);
+  const totalDuration = frameCount / fps;
+  
+  return {
+    frames,
+    timeline,
+    fps,
+    totalDuration,
+    delay,
+  };
 }
 
 /**

@@ -53,6 +53,26 @@ export const location = (opts: { name: string; desc?: string; icon?: string }) =
 export const photo = (opts: { name: string; desc?: string; icon?: string }) =>
   z.string().optional().describe(JSON.stringify({ type: 'photo', ...opts }));
 
+// Duration picker field - for time-based values like hold durations
+// Returns strings like "2s", "500ms"
+export const duration = (opts: {
+  name: string;
+  desc?: string;
+  icon?: string;
+  /** Default duration (e.g., "2s", "500ms") */
+  default?: string;
+  /** Minimum duration (e.g., "100ms") */
+  min?: string;
+  /** Maximum duration (e.g., "10s") */
+  max?: string;
+  /** Step size for slider (e.g., "100ms") */
+  step?: string;
+}) =>
+  z.string()
+    .regex(/^\d+(\.\d+)?(s|ms)$/, 'Duration must be in format like "2s" or "500ms"')
+    .default(opts.default ?? '1s')
+    .describe(JSON.stringify({ type: 'duration', ...opts }));
+
 /**
  * Define a schema for your Typlit app.
  * 
@@ -130,13 +150,19 @@ function getDefaultValue(field: z.ZodTypeAny): any {
  */
 export interface SchemaField {
   id: string;
-  type: 'text' | 'toggle' | 'dropdown' | 'color' | 'datetime' | 'location' | 'photo';
+  type: 'text' | 'toggle' | 'dropdown' | 'color' | 'datetime' | 'location' | 'photo' | 'duration';
   name: string;
   desc?: string;
   icon?: string;
   default?: any;
   options?: { display: string; value: string }[];
   palette?: string[];
+  /** For duration fields: minimum value */
+  min?: string;
+  /** For duration fields: maximum value */
+  max?: string;
+  /** For duration fields: step size */
+  step?: string;
 }
 
 // Re-export z for convenience

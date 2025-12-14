@@ -1,16 +1,26 @@
-import type { Widget, Bounds } from '../core/types';
+import type { Widget, Bounds, TimelineSegment } from '../core/types';
 import type { PixelBuffer } from '../core/PixelBuffer';
 import { registerWidget, buildWidget, type WidgetNode } from '../core/render';
 import { DEFAULT_WIDTH, DEFAULT_HEIGHT } from '../core/types';
+import { DEFAULT_FPS, toFrames, type Duration, type TimingConfig } from '../core/timing';
 
 export interface MarqueeProps {
-  width?: number;           // Width of marquee (required for horizontal)
-  height?: number;          // Height of marquee (required for vertical)
-  offsetStart?: number;     // Starting position offset
-  offsetEnd?: number;       // Ending position offset
-  scrollDirection?: 'horizontal' | 'vertical';  // Default horizontal
-  align?: 'start' | 'center' | 'end';  // Alignment when content fits
-  delay?: number;           // Frames to delay before scrolling
+  /** Width of marquee viewport (required for horizontal) */
+  width?: number;
+  /** Height of marquee viewport (required for vertical) */
+  height?: number;
+  /** Starting position offset in pixels */
+  offsetStart?: number;
+  /** Ending position offset in pixels */
+  offsetEnd?: number;
+  /** Scroll direction - 'horizontal' (default) or 'vertical' */
+  scrollDirection?: 'horizontal' | 'vertical';
+  /** Alignment when content fits without scrolling */
+  align?: 'start' | 'center' | 'end';
+  /** Time to hold before scrolling starts (e.g., "2s", "500ms") */
+  hold?: Duration;
+  /** @deprecated Use hold instead. Frames to delay before scrolling. */
+  delay?: number;
   children?: any;
 }
 
@@ -22,7 +32,9 @@ class MarqueeWidget implements Widget {
   private offsetEnd: number;
   private isVertical: boolean;
   private align: 'start' | 'center' | 'end';
-  private delay: number;
+  private holdFrames: number;
+  private fps: number;
+  private holdDuration: Duration | undefined;
   
   constructor(node: WidgetNode) {
     this.width = node.props.width ?? DEFAULT_WIDTH;
@@ -31,8 +43,36 @@ class MarqueeWidget implements Widget {
     this.offsetEnd = node.props.offsetEnd ?? 0;
     this.isVertical = node.props.scrollDirection === 'vertical';
     this.align = node.props.align ?? 'start';
-    this.delay = node.props.delay ?? 0;
+    this.fps = DEFAULT_FPS;
+    
+    // Support both hold (new Duration) and delay (deprecated frames)
+    this.holdDuration = node.props.hold;
+    if (node.props.hold != null) {
+      this.holdFrames = toFrames(node.props.hold, this.fps);
+    } else {
+      this.holdFrames = node.props.delay ?? 0;
+    }
+    
     this.child = node.children[0] ? buildWidget(node.children[0]) : null;
+    
+    // Propagate timing to child
+    if (this.child?.setTiming) {
+      this.child.setTiming({ fps: this.fps });
+    }
+  }
+  
+  setTiming(config: TimingConfig): void {
+    this.fps = config.fps;
+    
+    // Recalculate hold frames if using Duration
+    if (this.holdDuration != null) {
+      this.holdFrames = toFrames(this.holdDuration, this.fps);
+    }
+    
+    // Propagate to child
+    if (this.child?.setTiming) {
+      this.child.setTiming(config);
+    }
   }
   
   private getChildSize(): number {
@@ -46,7 +86,7 @@ class MarqueeWidget implements Widget {
     return this.isVertical ? childBounds.height : childBounds.width;
   }
   
-  paintBounds(bounds: Bounds, frameIdx: number): Bounds {
+  paintBounds(bounds: Bounds, _frameIdx: number): Bounds {
     if (!this.child) {
       return { x: 0, y: 0, width: this.width, height: this.height };
     }
@@ -71,17 +111,56 @@ class MarqueeWidget implements Widget {
       return 1;
     }
     
-    let offstart = Math.max(this.offsetStart, -childSize);
-    let offend = Math.max(this.offsetEnd, -childSize);
+    const offstart = Math.max(this.offsetStart, -childSize);
+    const offend = Math.max(this.offsetEnd, -childSize);
     
     // Calculate total frames
     // Scroll out: childSize + offstart frames
     // Scroll in: size - offend frames
     if (offstart === offend) {
-      return childSize + offstart + size - offend + this.delay;
+      return childSize + offstart + size - offend + this.holdFrames;
     } else {
-      return childSize + offstart + size - offend + 1 + this.delay;
+      return childSize + offstart + size - offend + 1 + this.holdFrames;
     }
+  }
+  
+  getTimeline(): TimelineSegment[] {
+    const childSize = this.getChildSize();
+    const size = this.isVertical ? this.height : this.width;
+    
+    // If content fits, single static segment
+    if (childSize <= size) {
+      return [{
+        type: 'animate',
+        startFrame: 0,
+        endFrame: 0,
+      }];
+    }
+    
+    const segments: TimelineSegment[] = [];
+    const total = this.frameCount();
+    
+    // Hold segment (if any)
+    if (this.holdFrames > 0) {
+      segments.push({
+        type: 'hold',
+        startFrame: 0,
+        endFrame: this.holdFrames - 1,
+        label: 'Hold',
+      });
+    }
+    
+    // Scroll segment
+    if (this.holdFrames < total) {
+      segments.push({
+        type: 'scroll',
+        startFrame: this.holdFrames,
+        endFrame: total - 1,
+        label: 'Scroll',
+      });
+    }
+    
+    return segments;
   }
   
   paint(buf: PixelBuffer, bounds: Bounds, frameIdx: number): void {
@@ -94,11 +173,11 @@ class MarqueeWidget implements Widget {
     const childSize = this.isVertical ? childBounds.height : childBounds.width;
     const size = this.isVertical ? this.height : this.width;
     
-    let offstart = Math.max(this.offsetStart, -childSize);
-    let offend = Math.max(this.offsetEnd, -childSize);
+    const offstart = Math.max(this.offsetStart, -childSize);
+    const offend = Math.max(this.offsetEnd, -childSize);
     
-    const loopIdx = childSize + offstart + this.delay;
-    const endIdx = childSize + offstart + size - offend + this.delay;
+    const loopIdx = childSize + offstart + this.holdFrames;
+    const endIdx = childSize + offstart + size - offend + this.holdFrames;
     
     let offset: number;
     let alignFactor = 0;  // default: start
@@ -113,12 +192,12 @@ class MarqueeWidget implements Widget {
         alignFactor = 1;
         offset = size;
       }
-    } else if (frameIdx <= this.delay) {
-      // During delay period
+    } else if (frameIdx <= this.holdFrames) {
+      // During hold period
       offset = offstart;
     } else if (frameIdx <= loopIdx) {
       // Scrolling out of view
-      offset = offstart - frameIdx + this.delay;
+      offset = offstart - frameIdx + this.holdFrames;
     } else if (frameIdx <= endIdx) {
       // Scrolling back into view
       offset = offend + (endIdx - frameIdx);

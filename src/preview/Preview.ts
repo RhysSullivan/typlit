@@ -1,13 +1,22 @@
 import type { JSXElement } from '../jsx-runtime';
-import { render } from '../core/render';
+import { renderWithTimeline, type RenderResult } from '../core/render';
 import type { PixelBuffer } from '../core/PixelBuffer';
+import type { TimelineSegment } from '../core/types';
+import { DEFAULT_FPS, formatTime, framesToSeconds } from '../core/timing';
 
 export interface PreviewOptions {
   width?: number;
   height?: number;
   scale?: number;
+  /** Frames per second for playback (default: 20) */
+  fps?: number;
+  /** @deprecated Use fps instead. Delay in ms between frames. */
   delay?: number;
-  onFrame?: (frameIdx: number, total: number) => void;
+  /** 
+   * Callback fired on each frame.
+   * @param info - Frame information including time in seconds
+   */
+  onFrame?: (info: FrameInfo) => void;
   /** Enable LED dot matrix effect (default: true) */
   dotMatrix?: boolean;
   /** Size of LED dots relative to cell size, 0-1 (default: 0.7) */
@@ -16,6 +25,44 @@ export interface PreviewOptions {
   glowIntensity?: number;
   /** Glow spread/size multiplier (default: 2.0) */
   glowSize?: number;
+}
+
+/**
+ * Information about the current frame, passed to onFrame callback.
+ */
+export interface FrameInfo {
+  /** Current frame index (0-based) */
+  frameIdx: number;
+  /** Total number of frames */
+  totalFrames: number;
+  /** Current time in seconds */
+  currentTime: number;
+  /** Total duration in seconds */
+  totalDuration: number;
+  /** Formatted current time (e.g., "1.5s") */
+  currentTimeFormatted: string;
+  /** Formatted total duration (e.g., "6.0s") */
+  totalDurationFormatted: string;
+  /** Current timeline segment (if any) */
+  currentSegment?: TimelineSegment;
+  /** All timeline segments */
+  timeline: TimelineSegment[];
+  /** Frames per second */
+  fps: number;
+}
+
+/**
+ * Result returned from preview rendering functions.
+ */
+export interface PreviewResult {
+  /** Stop the animation */
+  stop: () => void;
+  /** Seek to a specific frame */
+  seekToFrame: (frameIdx: number) => void;
+  /** Seek to a specific time in seconds */
+  seekToTime: (seconds: number) => void;
+  /** Get the full render result with timeline */
+  getRenderResult: () => RenderResult;
 }
 
 // Vertex shader - simple passthrough
@@ -207,18 +254,27 @@ function initWebGL(canvas: HTMLCanvasElement, _pixelWidth: number, _pixelHeight:
 }
 
 /**
- * Render frames to a canvas element with animation
+ * Find which timeline segment a frame belongs to.
+ */
+function findSegmentForFrame(timeline: TimelineSegment[], frameIdx: number): TimelineSegment | undefined {
+  return timeline.find(seg => frameIdx >= seg.startFrame && frameIdx <= seg.endFrame);
+}
+
+/**
+ * Render frames to a canvas element with animation.
+ * Returns controls for playback and seeking.
  */
 export async function renderToCanvas(
   element: JSXElement,
   canvas: HTMLCanvasElement,
   options: PreviewOptions = {}
-): Promise<{ stop: () => void }> {
+): Promise<PreviewResult> {
   const {
     width = 64,
     height = 32,
     scale = 8,
-    delay = 50,
+    fps: optionsFps,
+    delay: legacyDelay,
     onFrame,
     dotMatrix = true,
     dotSize = 0.7,
@@ -230,10 +286,21 @@ export async function renderToCanvas(
   canvas.width = width * scale;
   canvas.height = height * scale;
   
-  // Render frames
-  const frames = await render(element, { width, height });
+  // Render frames with timeline
+  const renderResult = await renderWithTimeline(element, { width, height, fps: optionsFps ?? DEFAULT_FPS });
+  const { frames, timeline, fps, totalDuration } = renderResult;
   
-  if (frames.length === 0) return { stop: () => {} };
+  // Calculate delay from fps (or use legacy delay if provided)
+  const delay = legacyDelay ?? (1000 / fps);
+  
+  if (frames.length === 0) {
+    return {
+      stop: () => {},
+      seekToFrame: () => {},
+      seekToTime: () => {},
+      getRenderResult: () => renderResult,
+    };
+  }
   
   let frameIdx = 0;
   let running = true;
@@ -327,12 +394,31 @@ export async function renderToCanvas(
     };
   }
   
+  function emitFrameInfo(idx: number) {
+    if (!onFrame) return;
+    
+    const currentTime = framesToSeconds(idx, fps);
+    const currentSegment = findSegmentForFrame(timeline, idx);
+    
+    onFrame({
+      frameIdx: idx,
+      totalFrames: frames.length,
+      currentTime,
+      totalDuration,
+      currentTimeFormatted: formatTime(idx, fps),
+      totalDurationFormatted: formatTime(frames.length, fps),
+      currentSegment,
+      timeline,
+      fps,
+    });
+  }
+  
   function animate(timestamp: number) {
     if (!running) return;
     
     if (timestamp - lastFrameTime >= delay) {
       drawFrame(frames[frameIdx]);
-      onFrame?.(frameIdx, frames.length);
+      emitFrameInfo(frameIdx);
       
       frameIdx = (frameIdx + 1) % frames.length;
       lastFrameTime = timestamp;
@@ -345,7 +431,7 @@ export async function renderToCanvas(
   
   // Draw first frame immediately
   drawFrame(frames[0]);
-  onFrame?.(0, frames.length);
+  emitFrameInfo(0);
   
   if (frames.length > 1) {
     requestAnimationFrame(animate);
@@ -355,6 +441,18 @@ export async function renderToCanvas(
     stop: () => {
       running = false;
     },
+    seekToFrame: (idx: number) => {
+      frameIdx = Math.max(0, Math.min(frames.length - 1, idx));
+      drawFrame(frames[frameIdx]);
+      emitFrameInfo(frameIdx);
+    },
+    seekToTime: (seconds: number) => {
+      const targetFrame = Math.round(seconds * fps);
+      frameIdx = Math.max(0, Math.min(frames.length - 1, targetFrame));
+      drawFrame(frames[frameIdx]);
+      emitFrameInfo(frameIdx);
+    },
+    getRenderResult: () => renderResult,
   };
 }
 
@@ -369,3 +467,6 @@ export function createPreview(
   renderToCanvas(element, canvas, options);
   return canvas;
 }
+
+// Re-export types for convenience
+export type { TimelineSegment, RenderResult };

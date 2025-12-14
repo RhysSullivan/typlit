@@ -2,6 +2,7 @@ import type { Widget, Bounds, MainAlign, CrossAlign } from '../core/types';
 import type { PixelBuffer } from '../core/PixelBuffer';
 import { buildWidget, type WidgetNode } from '../core/render';
 import { maxFrameCount } from '../core/types';
+import type { TimingConfig } from '../core/timing';
 
 /**
  * Shared implementation for Row and Column layouts.
@@ -206,5 +207,13 @@ export class VectorWidget implements Widget {
   
   frameCount(): number {
     return maxFrameCount(this.children);
+  }
+  
+  setTiming(config: TimingConfig): void {
+    for (const child of this.children) {
+      if (child.setTiming) {
+        child.setTiming(config);
+      }
+    }
   }
 }

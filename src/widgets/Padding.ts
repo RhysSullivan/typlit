@@ -2,6 +2,7 @@ import type { Widget, Bounds } from '../core/types';
 import type { PixelBuffer } from '../core/PixelBuffer';
 import { registerWidget, buildWidget, type WidgetNode } from '../core/render';
 import { parseColor, type ColorString } from '../core/color';
+import type { TimingConfig } from '../core/timing';
 
 export interface PaddingProps {
   pad?: number | [number, number, number, number]; // uniform or [left, top, right, bottom]
@@ -78,6 +79,12 @@ class PaddingWidget implements Widget {
   
   frameCount(): number {
     return this.child?.frameCount() ?? 1;
+  }
+  
+  setTiming(config: TimingConfig): void {
+    if (this.child?.setTiming) {
+      this.child.setTiming(config);
+    }
   }
 }
 

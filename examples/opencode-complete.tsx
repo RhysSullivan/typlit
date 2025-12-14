@@ -467,7 +467,7 @@ function renderCodeStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
             <Text content={removedStr} color={removedColor} font="tom-thumb" />
           </Row>
           <Box height={2} />
-          <Text content="lines changed" color={titleColor} font="tom-thumb" />
+          <Text content="lines cha" color={titleColor} font="tom-thumb" />
         </Column>
       </Box>
     </Stack>

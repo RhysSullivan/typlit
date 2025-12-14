@@ -2,6 +2,7 @@ import type { Widget, Bounds } from '../core/types';
 import type { PixelBuffer } from '../core/PixelBuffer';
 import { registerWidget, buildWidget, type WidgetNode } from '../core/render';
 import { maxFrameCount } from '../core/types';
+import type { TimingConfig } from '../core/timing';
 
 export interface StackProps {
   children?: any;
@@ -12,6 +13,14 @@ class StackWidget implements Widget {
   
   constructor(node: WidgetNode) {
     this.children = node.children.map(buildWidget);
+  }
+  
+  setTiming(config: TimingConfig): void {
+    for (const child of this.children) {
+      if (child.setTiming) {
+        child.setTiming(config);
+      }
+    }
   }
   
   paintBounds(bounds: Bounds, frameIdx: number): Bounds {
