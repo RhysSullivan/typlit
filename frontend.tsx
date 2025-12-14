@@ -11,11 +11,23 @@ interface RenderResponse {
   delay: number;
 }
 
+interface SchemaField {
+  id: string;
+  type: 'text' | 'toggle' | 'dropdown' | 'color' | 'datetime' | 'location' | 'photo';
+  name: string;
+  desc?: string;
+  icon?: string;
+  default?: any;
+  options?: { display: string; value: string }[];
+  palette?: string[];
+}
+
 interface ExampleInfo {
   id: string;
   displayName: string;
   delay: number;
   tidbytEnabled: boolean;
+  schema: SchemaField[] | null;
 }
 
 // WebGL shaders for LED dot matrix effect with glow
@@ -311,6 +323,7 @@ function renderToCanvas(
 // State
 let examples: ExampleInfo[] = [];
 let currentExample: ExampleInfo | null = null;
+let currentConfig: Record<string, any> = {};
 let cleanup: () => void = () => {};
 
 // URL state management
@@ -332,6 +345,83 @@ const componentName = document.getElementById('component-name')!;
 const reloadBtn = document.getElementById('reload-btn') as HTMLButtonElement;
 const pushBtn = document.getElementById('push-btn') as HTMLButtonElement;
 const previewArea = document.getElementById('preview-area')!;
+const configPanel = document.getElementById('config-panel') as HTMLDivElement;
+
+function renderConfigUI(schema: SchemaField[], config: Record<string, any>, onChange: (newConfig: Record<string, any>) => void) {
+  configPanel.innerHTML = '';
+  configPanel.style.display = 'block';
+  
+  const title = document.createElement('h3');
+  title.textContent = 'Configuration';
+  configPanel.appendChild(title);
+  
+  for (const field of schema) {
+    const fieldWrapper = document.createElement('div');
+    fieldWrapper.className = 'config-field';
+    
+    const label = document.createElement('label');
+    label.textContent = field.name;
+    if (field.desc) {
+      label.title = field.desc;
+    }
+    fieldWrapper.appendChild(label);
+    
+    let input: HTMLInputElement | HTMLSelectElement;
+    
+    switch (field.type) {
+      case 'toggle':
+        input = document.createElement('input');
+        input.type = 'checkbox';
+        (input as HTMLInputElement).checked = config[field.id] ?? field.default ?? false;
+        input.onchange = () => {
+          config[field.id] = (input as HTMLInputElement).checked;
+          onChange(config);
+        };
+        break;
+        
+      case 'dropdown':
+        input = document.createElement('select');
+        for (const opt of field.options || []) {
+          const option = document.createElement('option');
+          option.value = opt.value;
+          option.textContent = opt.display;
+          if ((config[field.id] ?? field.default) === opt.value) {
+            option.selected = true;
+          }
+          input.appendChild(option);
+        }
+        input.onchange = () => {
+          config[field.id] = input.value;
+          onChange(config);
+        };
+        break;
+        
+      case 'color':
+        input = document.createElement('input');
+        input.type = 'color';
+        input.value = config[field.id] ?? field.default ?? '#FFFFFF';
+        input.onchange = () => {
+          config[field.id] = input.value.toUpperCase();
+          onChange(config);
+        };
+        break;
+        
+      default: // text, datetime, etc
+        input = document.createElement('input');
+        input.type = 'text';
+        input.value = config[field.id] ?? field.default ?? '';
+        input.placeholder = field.desc || field.name;
+        input.onchange = () => {
+          config[field.id] = input.value;
+          onChange(config);
+        };
+        break;
+    }
+    
+    fieldWrapper.appendChild(input);
+    configPanel.appendChild(fieldWrapper);
+  }
+}
 
 async function pushToTidbyt(id: string, button: HTMLButtonElement) {
   const originalText = button.textContent;
@@ -372,12 +462,26 @@ async function pushToTidbyt(id: string, button: HTMLButtonElement) {
   }
 }
 
-async function loadExample(example: ExampleInfo, updateURL: boolean = true): Promise<void> {
+async function loadExample(example: ExampleInfo, updateURL: boolean = true, config?: Record<string, any>): Promise<void> {
   // Clean up previous animation
   cleanup();
   
   // Update UI state
   currentExample = example;
+  
+  // Initialize config with defaults from schema if switching examples
+  if (config === undefined) {
+    currentConfig = {};
+    if (example.schema) {
+      for (const field of example.schema) {
+        if (field.default !== undefined) {
+          currentConfig[field.id] = field.default;
+        }
+      }
+    }
+  } else {
+    currentConfig = config;
+  }
   
   // Update URL
   if (updateURL) {
@@ -394,6 +498,16 @@ async function loadExample(example: ExampleInfo, updateURL: boolean = true): Pro
   componentName.textContent = example.displayName;
   pushBtn.style.display = example.tidbytEnabled ? 'block' : 'none';
   
+  // Show or hide config panel
+  if (example.schema && example.schema.length > 0) {
+    renderConfigUI(example.schema, currentConfig, (newConfig) => {
+      // Re-render with new config (debounced)
+      loadExample(example, false, newConfig);
+    });
+  } else {
+    configPanel.style.display = 'none';
+  }
+  
   // Show loading state
   reloadBtn.disabled = true;
   reloadBtn.textContent = 'Loading...';
@@ -408,7 +522,22 @@ async function loadExample(example: ExampleInfo, updateURL: boolean = true): Pro
   previewArea.appendChild(wrapper);
   
   try {
-    const res = await fetch(`/api/render/${example.id}`);
+    // Build URL with config params if schema exists
+    let url = `/api/render/${example.id}`;
+    if (example.schema && Object.keys(currentConfig).length > 0) {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(currentConfig)) {
+        if (value !== undefined && value !== null && value !== '') {
+          params.set(key, String(value));
+        }
+      }
+      const queryString = params.toString();
+      if (queryString) {
+        url += `?${queryString}`;
+      }
+    }
+    
+    const res = await fetch(url);
     if (!res.ok) {
       console.error(`Failed to render ${example.id}:`, await res.text());
       previewArea.innerHTML = `

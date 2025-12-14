@@ -15,9 +15,11 @@ import {
   VisitorDashboardAnimatedDemo 
 } from "./examples/desk-notifications";
 import { TetrisClockDemo } from "./examples/tetris-clock";
-import { OpenCodeComplete, OpenCodeLogoAnimation, OpenCodeIntro } from "./examples/opencode-complete";
+import { OpenCodeComplete, OpenCodeLogoAnimation, OpenCodeIntro, OpenCodeCompleteDemo, openCodeCompleteSchema } from "./examples/opencode-complete";
+import { ConfigurableClockDemo, ConfigurableClockCustom, clockSchema } from "./examples/configurable-clock";
 import sharp from "sharp";
 import GIFEncoder from "gif-encoder-2";
+import { extractSchemaMetadata, type SchemaField } from "./src/schema";
 
 const port = process.env.PORT ? parseInt(process.env.PORT) : 3456;
 
@@ -47,8 +49,11 @@ function slugify(displayName: string): string {
 
 interface Example {
   displayName: string;
-  element: any;
+  element: any;  // Pre-rendered element (for non-configurable examples)
+  factory?: (config: Record<string, any>) => any;  // Factory function for configurable examples
   delay: number;
+  schema?: SchemaField[];
+  zodSchema?: any;  // The actual zod schema for validation
 }
 
 // Pre-defined examples for server-side rendering
@@ -79,9 +84,30 @@ const examples: Example[] = [
   // Tetris Clock
   { displayName: "Tetris Clock", element: <TetrisClockDemo />, delay: 50 },
   // OpenCode
-  { displayName: "OpenCode Complete", element: <OpenCodeComplete taskName="Refactor" duration="3.2s" filesChanged={4} linesAdded={127} linesRemoved={45} tokensIn={4200} tokensOut={1850} cost={12} />, delay: 50 },
+  { 
+    displayName: "OpenCode Complete", 
+    element: <OpenCodeCompleteDemo />, 
+    factory: (config) => {
+      const parsed = openCodeCompleteSchema.parse(config);
+      return <OpenCodeComplete 
+        taskName={parsed.taskName || undefined}
+        duration={parsed.duration || undefined}
+        filesChanged={parsed.filesChanged ? parseInt(parsed.filesChanged, 10) : undefined}
+        linesAdded={parsed.linesAdded ? parseInt(parsed.linesAdded, 10) : undefined}
+        linesRemoved={parsed.linesRemoved ? parseInt(parsed.linesRemoved, 10) : undefined}
+        tokensIn={parsed.tokensIn ? parseInt(parsed.tokensIn, 10) : undefined}
+        tokensOut={parsed.tokensOut ? parseInt(parsed.tokensOut, 10) : undefined}
+        cost={parsed.cost ? parseInt(parsed.cost, 10) : undefined}
+      />;
+    },
+    delay: 50, 
+    schema: extractSchemaMetadata(openCodeCompleteSchema),
+    zodSchema: openCodeCompleteSchema,
+  },
   { displayName: "OpenCode Logo", element: <OpenCodeLogoAnimation />, delay: 50 },
   { displayName: "OpenCode Intro", element: <OpenCodeIntro />, delay: 50 },
+  // Configurable examples with schema
+  { displayName: "Configurable Clock", element: <ConfigurableClockDemo />, delay: 500, schema: extractSchemaMetadata(clockSchema) },
 ];
 
 // Create a map for quick lookup by installation ID
@@ -173,16 +199,18 @@ Bun.serve({
     // List available examples
     "/api/examples": () => {
       return Response.json(
-        examples.map(({ displayName, delay }) => ({ 
+        examples.map(({ displayName, delay, schema }) => ({ 
           id: slugify(displayName),
           displayName,
           delay,
-          tidbytEnabled: !!(TIDBYT_API_TOKEN && TIDBYT_DEVICE_ID)
+          tidbytEnabled: !!(TIDBYT_API_TOKEN && TIDBYT_DEVICE_ID),
+          schema: schema ?? null,
         }))
       );
     },
     
     // Render an example and return frames as base64 image data
+    // Accepts optional config query params for configurable examples
     "/api/render/:installationId": async (req) => {
       const installationId = req.params.installationId;
       const example = examplesByInstallationId.get(installationId);
@@ -192,7 +220,19 @@ Bun.serve({
       }
       
       try {
-        const frames = await render(example.element);
+        // Parse config from query params if example has a factory
+        let element = example.element;
+        if (example.factory) {
+          const url = new URL(req.url);
+          const config: Record<string, any> = {};
+          for (const [key, value] of url.searchParams.entries()) {
+            config[key] = value;
+          }
+          // Use factory to create element with config
+          element = example.factory(config);
+        }
+        
+        const frames = await render(element);
         
         // Convert frames to base64 RGBA data
         const frameData = frames.map((frame) => {

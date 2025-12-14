@@ -146,6 +146,56 @@
       margin: 0;
       font-size: 13px;
     }
+    
+    /* Config panel */
+    .config-panel {
+      padding: 16px 24px;
+      border-top: 1px solid #333;
+      background: #12121f;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    .config-panel h3 {
+      margin: 0 0 12px 0;
+      font-size: 14px;
+      color: #888;
+      font-weight: 500;
+    }
+    .config-field {
+      margin-bottom: 12px;
+    }
+    .config-field label {
+      display: block;
+      font-size: 12px;
+      color: #aaa;
+      margin-bottom: 4px;
+    }
+    .config-field input[type="text"],
+    .config-field select {
+      width: 100%;
+      padding: 6px 8px;
+      background: #222;
+      border: 1px solid #444;
+      border-radius: 4px;
+      color: #fff;
+      font-size: 12px;
+    }
+    .config-field input[type="text"]:focus,
+    .config-field select:focus {
+      outline: none;
+      border-color: #2563eb;
+    }
+    .config-field input[type="color"] {
+      width: 60px;
+      height: 30px;
+      padding: 0;
+      border: 1px solid #444;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .config-field input[type="checkbox"] {
+      width: auto;
+    }
   </style>
 </head>
 <body>
@@ -170,6 +220,7 @@
         <p>Choose a component from the sidebar to preview</p>
       </div>
     </div>
+    <div class="config-panel" id="config-panel" style="display: none;"></div>
   </main>
   
   <script type="module" src="./frontend.tsx"></script>

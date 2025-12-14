@@ -11,12 +11,28 @@
  * 5. Cost - Total cost
  * 6. Outro - Logo mark (icon) animates out (shrinks and fades)
  */
-import { Root, Box, Row, Column, Stack, Animation, Text } from '../src';
+import { Root, Box, Row, Column, Stack, Animation, Text, schema, text, toggle, z } from '../src';
 import type { JSXElement } from '../src/jsx-runtime';
 import type { ColorString } from '../src/core/color';
 
+/**
+ * Schema for configuring the OpenCode Complete animation
+ */
+export const openCodeCompleteSchema = schema({
+  taskName: text({ name: 'Task Name', desc: 'Name of the completed task', default: 'Refactor' }),
+  duration: text({ name: 'Duration', desc: 'How long the task took', default: '3.2s' }),
+  filesChanged: text({ name: 'Files Changed', desc: 'Number of files modified', default: '4' }),
+  linesAdded: text({ name: 'Lines Added', desc: 'Lines of code added', default: '127' }),
+  linesRemoved: text({ name: 'Lines Removed', desc: 'Lines of code removed', default: '45' }),
+  tokensIn: text({ name: 'Tokens In', desc: 'Input tokens used', default: '4200' }),
+  tokensOut: text({ name: 'Tokens Out', desc: 'Output tokens generated', default: '1850' }),
+  cost: text({ name: 'Cost (cents)', desc: 'Cost in cents', default: '12' }),
+});
+
+export type OpenCodeCompleteConfig = z.infer<typeof openCodeCompleteSchema>;
+
 // Animation configuration
-const FRAME_DELAY = 100; // ms per frame (doubled for smaller GIF)
+const FRAME_DELAY = 150; // ms per frame (slowed down for readability)
 
 // Page durations (in frames) - halved for smaller GIF size
 const INTRO_FRAMES = 20;       // 2 seconds - text logo types in
@@ -384,14 +400,15 @@ function renderTaskInfoPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   
   const { taskName = 'Done', duration, filesChanged } = taskInfo;
   
-  // Animation timing (halved for 100ms frames)
-  const showLine1 = localFrame >= 2;
-  const showLine2 = localFrame >= 8;
-  const showLine3 = localFrame >= 14;
-  
   const line1 = truncateText(taskName, 14);
   const line2 = duration ?? '';
   const line3 = filesChanged !== undefined ? `${filesChanged} file${filesChanged !== 1 ? 's' : ''}` : '';
+  
+  // Fade in effect (opacity simulation via color)
+  const fadeIn = Math.min(1, localFrame / 5);
+  const line1Color = fadeIn >= 0.5 ? COLORS.logoStrong : COLORS.textDim;
+  const line2Color = fadeIn >= 0.5 ? COLORS.logoMuted : COLORS.textDim;
+  const line3Color = COLORS.textDim;
   
   const rows = gridToRows(grid);
   
@@ -399,13 +416,15 @@ function renderTaskInfoPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
     <Stack>
       <Box width={64} height={32} color={COLORS.background} />
       <Column>{rows}</Column>
-      <Column mainAlign="center" crossAlign="center" expanded>
-        {showLine1 && <Text content={line1} color={COLORS.logoStrong} font="tom-thumb" />}
-        {showLine1 && <Box height={4} />}
-        {showLine2 && line2 && <Text content={line2} color={COLORS.logoMuted} font="tom-thumb" />}
-        {showLine2 && line2 && <Box height={3} />}
-        {showLine3 && line3 && <Text content={line3} color={COLORS.textDim} font="tom-thumb" />}
-      </Column>
+      <Box width={64} height={32}>
+        <Column mainAlign="center" crossAlign="center" expanded>
+          <Text content={line1} color={line1Color} font="tom-thumb" />
+          <Box height={2} />
+          <Text content={line2 || ' '} color={line2Color} font="tom-thumb" />
+          <Box height={2} />
+          <Text content={line3 || ' '} color={line3Color} font="tom-thumb" />
+        </Column>
+      </Box>
     </Stack>
   );
 }
@@ -421,50 +440,32 @@ function renderCodeStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   
   const { linesAdded, linesRemoved } = taskInfo;
   
-  const showTitle = localFrame >= 2;
-  const showAdded = localFrame >= 6;
-  const showRemoved = localFrame >= 12;
-  const showBars = localFrame >= 16;
+  const addedStr = linesAdded !== undefined ? `+${formatNumber(linesAdded)}` : '+0';
+  const removedStr = linesRemoved !== undefined ? `-${formatNumber(linesRemoved)}` : '-0';
   
-  // Calculate bar widths based on relative sizes
-  const maxLines = Math.max(linesAdded ?? 0, linesRemoved ?? 0, 1);
-  const addedBarWidth = linesAdded ? Math.max(2, Math.floor((linesAdded / maxLines) * 25)) : 0;
-  const removedBarWidth = linesRemoved ? Math.max(2, Math.floor((linesRemoved / maxLines) * 25)) : 0;
-  
-  // Draw bars at bottom of screen
-  if (showBars && addedBarWidth > 0) {
-    for (let x = 6; x < 6 + addedBarWidth; x++) {
-      setPixel(grid, x, 27, '#6B9B5B' as ColorString);
-      setPixel(grid, x, 28, '#6B9B5B' as ColorString);
-    }
-  }
-  
-  if (showBars && removedBarWidth > 0) {
-    for (let x = 33; x < 33 + removedBarWidth; x++) {
-      setPixel(grid, x, 27, '#9B5B5B' as ColorString);
-      setPixel(grid, x, 28, '#9B5B5B' as ColorString);
-    }
-  }
+  // Fade in effect
+  const fadeIn = Math.min(1, localFrame / 5);
+  const titleColor = COLORS.textDim;
+  const addedColor = fadeIn >= 0.5 ? '#6B9B5B' as ColorString : COLORS.textDim;
+  const removedColor = fadeIn >= 0.5 ? '#9B5B5B' as ColorString : COLORS.textDim;
   
   const rows = gridToRows(grid);
-  
-  const addedStr = linesAdded !== undefined ? `+${formatNumber(linesAdded)}` : '';
-  const removedStr = linesRemoved !== undefined ? `-${formatNumber(linesRemoved)}` : '';
   
   return (
     <Stack>
       <Box width={64} height={32} color={COLORS.background} />
       <Column>{rows}</Column>
-      <Column mainAlign="start" crossAlign="center" expanded>
-        <Box height={9} />
-        {showTitle && <Text content="lines changed" color={COLORS.textDim} font="tom-thumb" />}
-        <Box height={3} />
-        <Row mainAlign="center">
-          {showAdded && addedStr && <Text content={addedStr} color={'#6B9B5B' as ColorString} font="tom-thumb" />}
-          {showAdded && addedStr && showRemoved && removedStr && <Box width={6} />}
-          {showRemoved && removedStr && <Text content={removedStr} color={'#9B5B5B' as ColorString} font="tom-thumb" />}
-        </Row>
-      </Column>
+      <Box width={64} height={32}>
+        <Column mainAlign="center" crossAlign="center" expanded>
+          <Row mainAlign="center">
+            <Text content={addedStr} color={addedColor} font="tom-thumb" />
+            <Box width={4} height={1} />
+            <Text content={removedStr} color={removedColor} font="tom-thumb" />
+          </Row>
+          <Box height={2} />
+          <Text content="lines changed" color={titleColor} font="tom-thumb" />
+        </Column>
+      </Box>
     </Stack>
   );
 }
@@ -480,34 +481,38 @@ function renderTokenStatsPage(frameIdx: number, taskInfo: TaskInfo): JSXElement 
   
   const { tokensIn, tokensOut } = taskInfo;
   
-  const showTitle = localFrame >= 2;
-  const showTokensIn = localFrame >= 6;
-  const showTokensOut = localFrame >= 12;
+  const totalTokens = (tokensIn ?? 0) + (tokensOut ?? 0);
+  const tokensStr = totalTokens > 0 ? `${formatNumber(totalTokens)} tokens` : 'tokens';
+  const inStr = tokensIn !== undefined ? `in: ${formatNumber(tokensIn)}` : 'in: 0';
+  const outStr = tokensOut !== undefined ? `out: ${formatNumber(tokensOut)}` : 'out: 0';
+  
+  // Fade in effect
+  const fadeIn = Math.min(1, localFrame / 5);
+  const titleColor = fadeIn >= 0.5 ? COLORS.logoStrong : COLORS.textDim;
+  const detailColor = fadeIn >= 0.5 ? COLORS.logoMuted : COLORS.textDim;
   
   const rows = gridToRows(grid);
-  
-  const totalTokens = (tokensIn ?? 0) + (tokensOut ?? 0);
-  const tokensStr = totalTokens > 0 ? `${formatNumber(totalTokens)} tokens` : '';
-  const inStr = tokensIn !== undefined ? `in: ${formatNumber(tokensIn)}` : '';
-  const outStr = tokensOut !== undefined ? `out: ${formatNumber(tokensOut)}` : '';
   
   return (
     <Stack>
       <Box width={64} height={32} color={COLORS.background} />
       <Column>{rows}</Column>
-      <Column mainAlign="center" crossAlign="center" expanded>
-        {showTitle && tokensStr && <Text content={tokensStr} color={COLORS.logoStrong} font="tom-thumb" />}
-        {showTitle && tokensStr && <Box height={4} />}
-        {showTokensIn && inStr && <Text content={inStr} color={COLORS.logoMuted} font="tom-thumb" />}
-        {showTokensIn && inStr && <Box height={3} />}
-        {showTokensOut && outStr && <Text content={outStr} color={COLORS.logoMuted} font="tom-thumb" />}
-      </Column>
+      <Box width={64} height={32}>
+        <Column mainAlign="center" crossAlign="center" expanded>
+          <Text content={tokensStr} color={titleColor} font="tom-thumb" />
+          <Box height={2} />
+          <Text content={inStr} color={detailColor} font="tom-thumb" />
+          <Box height={2} />
+          <Text content={outStr} color={detailColor} font="tom-thumb" />
+        </Column>
+      </Box>
     </Stack>
   );
 }
 
 /**
  * Render page 5: Cost
+ * Shows cost with $ and duration with clock icon
  */
 function renderCostPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   const localFrame = frameIdx - INTRO_FRAMES - TASK_INFO_FRAMES - CODE_STATS_FRAMES - TOKEN_STATS_FRAMES;
@@ -515,29 +520,81 @@ function renderCostPage(frameIdx: number, taskInfo: TaskInfo): JSXElement {
   
   renderCornerLogo(grid);
   
-  const { cost } = taskInfo;
+  const { cost, duration } = taskInfo;
   
-  const showLabel = localFrame >= 2;
-  const showCost = localFrame >= 5;
+  // Format cost: always show with $ prefix
+  const costStr = cost !== undefined 
+    ? (cost < 100 ? `$0.${cost.toString().padStart(2, '0')}` : `$${(cost / 100).toFixed(2)}`) 
+    : '$0.00';
+  
+  // Fade in effect
+  const fadeIn = Math.min(1, localFrame / 5);
+  const costColor = fadeIn >= 0.5 ? COLORS.logoStrong : COLORS.textDim;
+  const durationColor = fadeIn >= 0.5 ? COLORS.logoMuted : COLORS.textDim;
+  
+  // Calculate clock icon position based on centered content
+  // Content: cost(~28px) + gap(2px) + duration(~24px) = ~16px height centered
+  // Duration row starts at y = 16 + (32-16)/2 = 16 + 8 = row starts at y ~17-18
+  // For a row with clock(5px) + gap(2px) + text(~24px) = 31px centered = starts at x ~16
+  if (duration) {
+    // Calculate where the clock should go to be left of centered duration text
+    const durationWidth = duration.length * 4; // rough estimate
+    const rowWidth = 5 + 2 + durationWidth; // clock + gap + text
+    const clockX = Math.floor((64 - rowWidth) / 2);
+    const clockY = 17; // vertical position for second line
+    drawClockIcon(grid, clockX, clockY, durationColor);
+  }
   
   const rows = gridToRows(grid);
-  
-  // Format cost: under $1 show cents, otherwise show dollars
-  const costStr = cost !== undefined 
-    ? (cost < 100 ? `${cost}c` : `$${(cost / 100).toFixed(2)}`) 
-    : '';
   
   return (
     <Stack>
       <Box width={64} height={32} color={COLORS.background} />
       <Column>{rows}</Column>
-      <Column mainAlign="center" crossAlign="center" expanded>
-        {showLabel && <Text content="cost" color={COLORS.textDim} font="tom-thumb" />}
-        {showLabel && <Box height={4} />}
-        {showCost && costStr && <Text content={costStr} color={COLORS.logoStrong} font="tom-thumb" />}
-      </Column>
+      <Box width={64} height={32}>
+        <Column mainAlign="center" crossAlign="center" expanded>
+          <Text content={costStr} color={costColor} font="tom-thumb" />
+          <Box height={2} />
+          <Row mainAlign="center">
+            {duration && <Box width={7} height={1} />}
+            <Text content={duration || ' '} color={durationColor} font="tom-thumb" />
+          </Row>
+        </Column>
+      </Box>
     </Stack>
   );
+}
+
+/**
+ * Draw a tiny clock icon (5x5 pixels)
+ */
+function drawClockIcon(
+  grid: (ColorString | null)[][],
+  x: number,
+  y: number,
+  color: ColorString
+): void {
+  // Clock face outline (5x5 circle-ish)
+  //   ###
+  //  #   #
+  //  # | #
+  //  #   #
+  //   ###
+  setPixel(grid, x + 1, y, color);
+  setPixel(grid, x + 2, y, color);
+  setPixel(grid, x + 3, y, color);
+  setPixel(grid, x, y + 1, color);
+  setPixel(grid, x + 4, y + 1, color);
+  setPixel(grid, x, y + 2, color);
+  setPixel(grid, x + 4, y + 2, color);
+  setPixel(grid, x, y + 3, color);
+  setPixel(grid, x + 4, y + 3, color);
+  setPixel(grid, x + 1, y + 4, color);
+  setPixel(grid, x + 2, y + 4, color);
+  setPixel(grid, x + 3, y + 4, color);
+  // Clock hands - center dot and hour hand pointing up
+  setPixel(grid, x + 2, y + 2, color);
+  setPixel(grid, x + 2, y + 1, color);
 }
 
 /**
@@ -747,6 +804,34 @@ export function OpenCodeOutro() {
       <Animation>{frames}</Animation>
     </Root>
   );
+}
+
+/**
+ * Configurable demo that uses the schema system.
+ * Config values are parsed from schema with defaults.
+ */
+export function OpenCodeCompleteConfigurable({ config }: { config: OpenCodeCompleteConfig }) {
+  // Convert string config values to the TaskInfo format
+  const taskInfo: TaskInfo = {
+    taskName: config.taskName || undefined,
+    duration: config.duration || undefined,
+    filesChanged: config.filesChanged ? parseInt(config.filesChanged, 10) : undefined,
+    linesAdded: config.linesAdded ? parseInt(config.linesAdded, 10) : undefined,
+    linesRemoved: config.linesRemoved ? parseInt(config.linesRemoved, 10) : undefined,
+    tokensIn: config.tokensIn ? parseInt(config.tokensIn, 10) : undefined,
+    tokensOut: config.tokensOut ? parseInt(config.tokensOut, 10) : undefined,
+    cost: config.cost ? parseInt(config.cost, 10) : undefined,
+  };
+  
+  return <OpenCodeComplete {...taskInfo} />;
+}
+
+/**
+ * Demo with default config values from schema
+ */
+export function OpenCodeCompleteDemo() {
+  const config = openCodeCompleteSchema.parse({});
+  return <OpenCodeCompleteConfigurable config={config} />;
 }
 
 // Default export
