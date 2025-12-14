@@ -72,6 +72,7 @@ function formatCostCents(costDollars: number): string {
 
 interface SessionData {
   startTime: number;
+  title?: string;
   cost: number;
   tokens: {
     input: number;
@@ -107,12 +108,13 @@ export const TidbytNotificationPlugin = async () => {
         const info = event.properties.info;
         sessions.set(info.id, {
           startTime: info.time?.created ?? Date.now(),
+          title: info.title,
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0 },
           diff: { filesChanged: 0, additions: 0, deletions: 0 },
           parentID: info.parentID,
         });
-        debugLog("Session created", { sessionID: info.id, parentID: info.parentID });
+        debugLog("Session created", { sessionID: info.id, parentID: info.parentID, title: info.title });
         return;
       }
 
@@ -144,18 +146,26 @@ export const TidbytNotificationPlugin = async () => {
         return;
       }
 
-      // Handle session.updated - track file changes from summary
+      // Handle session.updated - track title and file changes from summary
       if (event.type === "session.updated") {
         const info = event.properties.info;
         const data = sessions.get(info.id);
-        if (data && info.summary) {
-          data.diff = {
-            filesChanged: info.summary.files ?? data.diff.filesChanged,
-            additions: info.summary.additions ?? data.diff.additions,
-            deletions: info.summary.deletions ?? data.diff.deletions,
-          };
-          debugLog("Session updated (summary)", {
+        if (data) {
+          // Update title if provided (title is often set after first message)
+          if (info.title) {
+            data.title = info.title;
+          }
+          // Update diff summary if provided
+          if (info.summary) {
+            data.diff = {
+              filesChanged: info.summary.files ?? data.diff.filesChanged,
+              additions: info.summary.additions ?? data.diff.additions,
+              deletions: info.summary.deletions ?? data.diff.deletions,
+            };
+          }
+          debugLog("Session updated", {
             sessionID: info.id,
+            title: data.title,
             diff: data.diff,
           });
         }
@@ -228,6 +238,7 @@ export const TidbytNotificationPlugin = async () => {
             startTime: data.startTime,
             endTime,
             durationSeconds,
+            title: data.title,
             cost: data.cost,
             tokensIn,
             tokensOut,
@@ -235,8 +246,12 @@ export const TidbytNotificationPlugin = async () => {
             rawTokens: data.tokens,
           });
 
-          // Build query parameters
-          const query: NonNullable<PostApiPushOpencodecompleteData["query"]> = {};
+          // Build query parameters (title added but types need regeneration)
+          const query: NonNullable<PostApiPushOpencodecompleteData["query"]> & { title?: string } = {};
+
+          if (data.title) {
+            query.title = data.title;
+          }
 
           if (durationSeconds > 0) {
             query.duration = formatDuration(durationSeconds);

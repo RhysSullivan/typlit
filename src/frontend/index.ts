@@ -43,13 +43,13 @@ let configPanel: HTMLDivElement;
 /**
  * Handle push button click with UI feedback.
  */
-async function handlePushClick(id: string, button: HTMLButtonElement): Promise<void> {
+async function handlePushClick(id: string, button: HTMLButtonElement, config?: Record<string, any>): Promise<void> {
   const originalText = button.textContent;
   button.textContent = 'Sending...';
   button.disabled = true;
   
   try {
-    const result = await pushToTidbyt(id);
+    const result = await pushToTidbyt(id, config);
     
     if (result.success) {
       button.textContent = 'Sent!';
@@ -416,7 +416,7 @@ async function main(): Promise<void> {
   // Setup push button
   pushBtn.onclick = () => {
     if (currentExample) {
-      handlePushClick(currentExample.id, pushBtn);
+      handlePushClick(currentExample.id, pushBtn, currentExample.schema ? currentConfig : undefined);
     }
   };
   

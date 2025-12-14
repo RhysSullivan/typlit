@@ -51,8 +51,23 @@ export interface PushResult {
 /**
  * Push a component to Tidbyt device.
  */
-export async function pushToTidbyt(id: string): Promise<PushResult> {
-  const res = await fetch(`/api/push/${id}`, { method: 'POST' });
+export async function pushToTidbyt(id: string, config?: Record<string, any>): Promise<PushResult> {
+  let url = `/api/push/${id}`;
+  
+  if (config && Object.keys(config).length > 0) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(config)) {
+      if (value !== undefined && value !== null && value !== '') {
+        params.set(key, String(value));
+      }
+    }
+    const queryString = params.toString();
+    if (queryString) {
+      url += `?${queryString}`;
+    }
+  }
+  
+  const res = await fetch(url, { method: 'POST' });
   const data = await res.json();
   
   if (res.ok) {

@@ -41,15 +41,16 @@ export const apiRoutes = new Elysia({ prefix: '/api' })
     }
 
     try {
-      // Parse config from query params if example has a factory
+      // Parse config from query params if example has a strict factory
+      // strictFactory validates required fields and throws if missing
       let element = example.element;
-      if (example.factory && example.zodSchema) {
+      if (example.strictFactory && example.zodSchema) {
         const config: Record<string, any> = {};
         for (const [key, value] of Object.entries(query)) {
           config[key] = value;
         }
-        // Use factory to create element with config
-        element = example.factory(config);
+        // Use strictFactory to create element with config (validates required fields)
+        element = example.strictFactory(config);
       }
 
       const frames = await render(element);

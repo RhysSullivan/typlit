@@ -13,7 +13,7 @@
  */
 import { 
   Root, Box, Row, Column, Stack, Text, Animation,
-  Sequence, Page, PixelCanvas,
+  Sequence, Page, PixelCanvas, Marquee,
   schema, text, z, formatCompact,
   type CanvasContext,
 } from '../src';
@@ -24,6 +24,7 @@ import type { ColorString } from '../src/core/color';
  * Schema for configuring the OpenCode Complete animation
  */
 export const openCodeCompleteSchema = schema({
+  title: text({ name: 'Title', desc: 'Chat session title', default: 'ai sdk migration complete' }),
   duration: text({ name: 'Duration', desc: 'How long the task took', default: '3.2s' }),
   filesChanged: text({ name: 'Files Changed', desc: 'Number of files modified', default: '4' }),
   linesAdded: text({ name: 'Lines Added', desc: 'Lines of code added', default: '127' }),
@@ -64,6 +65,7 @@ export const COLORS = {
  * Task completion info props
  */
 export interface TaskInfo {
+  title?: string;
   duration?: string;
   filesChanged?: number;
   linesAdded?: number;
@@ -244,28 +246,25 @@ function IntroPage({ frameIdx }: { frameIdx: number }) {
 }
 
 /**
- * Task info page - duration and files changed
+ * Task info page - scrolling title (static, used directly without Animation wrapper)
  */
-function TaskInfoPage({ taskInfo, frameIdx }: { taskInfo: TaskInfo; frameIdx: number }) {
-  const fadeComplete = frameIdx >= FADE_FRAMES;
-  const { duration, filesChanged } = taskInfo;
-  
-  const line1Color = fadeComplete ? COLORS.logoStrong : COLORS.textDim;
-  const line2Color = fadeComplete ? COLORS.logoMuted : COLORS.textDim;
-  const line3Color = COLORS.textDim;
-  
-  const filesText = filesChanged !== undefined 
-    ? `${filesChanged} file${filesChanged !== 1 ? 's' : ''}` 
-    : '';
+function TaskInfoPage({ taskInfo }: { taskInfo: TaskInfo }) {
+  const { title } = taskInfo;
+  const displayTitle = title || 'Complete';
   
   return (
-    <PageLayout>
-      <Text content="Complete" color={line1Color} font="tom-thumb" />
-      <Box height={2} />
-      <Text content={duration || ' '} color={line2Color} font="tom-thumb" />
-      <Box height={2} />
-      <Text content={filesText || ' '} color={line3Color} font="tom-thumb" />
-    </PageLayout>
+    <Stack>
+      <Box width={64} height={32} color={COLORS.background} />
+      <PixelCanvas width={64} height={32} draw={(ctx) => {
+        drawLogoMark(ctx, 1, 1, COLORS.logoMuted, COLORS.shadow, 'tiny');
+      }} />
+      <Column>
+        <Box height={13} />
+        <Marquee width={64} scrollDirection="horizontal" align="center" hold="1s">
+          <Text content={displayTitle} color={COLORS.logoStrong} font="tom-thumb" />
+        </Marquee>
+      </Column>
+    </Stack>
   );
 }
 
@@ -290,7 +289,7 @@ function CodeStatsPage({ taskInfo, frameIdx }: { taskInfo: TaskInfo; frameIdx: n
         <Text content={removedStr} color={removedColor} font="tom-thumb" />
       </Row>
       <Box height={2} />
-      <Text content="lines changed" color={COLORS.textDim} font="tom-thumb" />
+      <Text content="lines chan" color={COLORS.textDim} font="tom-thumb" />
     </PageLayout>
   );
 }
@@ -422,8 +421,8 @@ export function OpenCodeComplete(props: TaskInfo = {}) {
           <Animation>{AnimatedIntro()}</Animation>
         </Page>
         
-        <Page frames={PAGE_FRAMES}>
-          <Animation>{AnimatedPage({ Component: TaskInfoPage, taskInfo: props })}</Animation>
+        <Page>
+          <TaskInfoPage taskInfo={props} />
         </Page>
         
         <Page frames={PAGE_FRAMES} skip={!hasCodeStats}>
@@ -451,6 +450,7 @@ export function OpenCodeComplete(props: TaskInfo = {}) {
  */
 export function OpenCodeCompleteConfigurable({ config }: { config: OpenCodeCompleteConfig }) {
   const taskInfo: TaskInfo = {
+    title: config.title || undefined,
     duration: config.duration || undefined,
     filesChanged: config.filesChanged ? parseInt(config.filesChanged, 10) : undefined,
     linesAdded: config.linesAdded ? parseInt(config.linesAdded, 10) : undefined,

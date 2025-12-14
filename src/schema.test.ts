@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { schema, text, toggle, dropdown, color, extractSchemaMetadata, getSchemaDefaults, applySchemaDefaults, z } from './schema';
+import { schema, text, toggle, dropdown, color, extractSchemaMetadata, getSchemaDefaults, applySchemaDefaults, validateRequiredFields, z } from './schema';
 
 describe('Schema System', () => {
   test('text field creates string schema', () => {
@@ -189,5 +189,57 @@ describe('Schema System', () => {
     
     expect(result.title).toBe('Hello');
     expect(result.enabled).toBe(true);
+  });
+  
+  test('extractSchemaMetadata marks fields with defaults as not required', () => {
+    const s = schema({
+      titleWithDefault: text({ name: 'Title', default: 'Hello' }),
+      titleRequired: text({ name: 'Required Title' }),
+    });
+    
+    const fields = extractSchemaMetadata(s);
+    
+    const withDefault = fields.find(f => f.id === 'titleWithDefault');
+    expect(withDefault?.required).toBe(false);
+    expect(withDefault?.default).toBe('Hello');
+    
+    const required = fields.find(f => f.id === 'titleRequired');
+    expect(required?.required).toBe(true);
+    expect(required?.default).toBeUndefined();
+  });
+  
+  test('validateRequiredFields throws for missing required fields', () => {
+    const s = schema({
+      requiredField: text({ name: 'Required' }),
+      optionalField: text({ name: 'Optional', default: 'default value' }),
+    });
+    
+    // Should throw when required field is missing
+    expect(() => validateRequiredFields(s, {})).toThrow('Missing required fields: requiredField');
+    expect(() => validateRequiredFields(s, { optionalField: 'test' })).toThrow('Missing required fields: requiredField');
+    
+    // Should not throw when required field is provided
+    expect(() => validateRequiredFields(s, { requiredField: 'value' })).not.toThrow();
+    
+    // Should not throw when both are provided
+    expect(() => validateRequiredFields(s, { requiredField: 'value', optionalField: 'other' })).not.toThrow();
+  });
+  
+  test('validateRequiredFields treats empty string as missing', () => {
+    const s = schema({
+      requiredField: text({ name: 'Required' }),
+    });
+    
+    expect(() => validateRequiredFields(s, { requiredField: '' })).toThrow('Missing required fields: requiredField');
+  });
+  
+  test('validateRequiredFields lists all missing fields', () => {
+    const s = schema({
+      field1: text({ name: 'Field 1' }),
+      field2: text({ name: 'Field 2' }),
+      field3: text({ name: 'Field 3', default: 'has default' }),
+    });
+    
+    expect(() => validateRequiredFields(s, {})).toThrow('Missing required fields: field1, field2');
   });
 });

@@ -106,37 +106,18 @@ class MarqueeWidget implements Widget {
     }
   }
   
-  /**
-   * Get the total scroll distance in pixels
-   */
-  private getScrollDistance(): number {
-    const childSize = this.getChildSize();
-    const size = this.isVertical ? this.height : this.width;
-    
-    if (childSize <= size) return 0;
-    
-    const offstart = Math.max(this.offsetStart, -childSize);
-    const offend = Math.max(this.offsetEnd, -childSize);
-    
-    // Total distance: scroll out (childSize + offstart) + scroll in (size - offend)
-    if (offstart === offend) {
-      return childSize + offstart + size - offend;
-    } else {
-      return childSize + offstart + size - offend + 1;
-    }
-  }
-  
   frameCount(): number {
     const childSize = this.getChildSize();
     const size = this.isVertical ? this.height : this.width;
     
-    // If content fits, no scrolling needed
+    // If content fits, no scrolling needed - but still honor hold time
     if (childSize <= size) {
-      return 1;
+      return Math.max(1, this.holdFrames);
     }
     
-    const scrollDistance = this.getScrollDistance();
-    // Frames needed = distance / speed (more frames for slower speed)
+    // Scroll distance: content scrolls until halfway off screen
+    // This allows a smoother transition to the next page
+    const scrollDistance = childSize - Math.floor(size / 2);
     const scrollFrames = Math.ceil(scrollDistance / this.speed);
     
     return scrollFrames + this.holdFrames;
@@ -191,64 +172,50 @@ class MarqueeWidget implements Widget {
     const childSize = this.isVertical ? childBounds.height : childBounds.width;
     const size = this.isVertical ? this.height : this.width;
     
-    const offstart = Math.max(this.offsetStart, -childSize);
-    const offend = Math.max(this.offsetEnd, -childSize);
-    
-    // Calculate pixel distances for phase transitions
-    const scrollOutDistance = childSize + offstart;  // pixels to scroll content out
-    const scrollInDistance = size - offend;          // pixels to scroll content back in
-    
-    // Convert to frame indices accounting for speed
-    const scrollOutFrames = Math.ceil(scrollOutDistance / this.speed);
-    const loopIdx = this.holdFrames + scrollOutFrames;
-    const totalScrollFrames = Math.ceil((scrollOutDistance + scrollInDistance) / this.speed);
-    const endIdx = this.holdFrames + totalScrollFrames;
-    
-    let offset: number;
-    let alignFactor = 0;  // default: start
-    
-    if (childSize <= size) {
-      // Content fits, use alignment
-      offset = 0;
-      if (this.align === 'center') {
-        alignFactor = 0.5;
-        offset = Math.floor(size / 2);
-      } else if (this.align === 'end') {
-        alignFactor = 1;
-        offset = size;
-      }
-    } else if (frameIdx <= this.holdFrames) {
-      // During hold period
-      offset = offstart;
-    } else if (frameIdx <= loopIdx) {
-      // Scrolling out of view - multiply frame delta by speed to get pixel offset
-      const scrollFrame = frameIdx - this.holdFrames;
-      offset = offstart - Math.floor(scrollFrame * this.speed);
-    } else if (frameIdx <= endIdx) {
-      // Scrolling back into view
-      const scrollFrame = frameIdx - this.holdFrames;
-      const pixelsMoved = Math.floor(scrollFrame * this.speed);
-      offset = offstart - pixelsMoved;
-    } else {
-      // Past end, freeze at final position
-      offset = offend;
-    }
-    
-    // Adjust offset for alignment factor
-    offset -= Math.floor(alignFactor * childSize);
-    
-    // Paint with clipping and translation
     const pb = this.paintBounds(bounds, frameIdx);
     
     buf.push();
     buf.clip(0, 0, pb.width, pb.height);
     
-    if (this.isVertical) {
-      buf.translate(0, offset);
-      this.child.paint(buf, { x: 0, y: 0, width: bounds.width, height: this.height * 10 }, 0);
+    if (childSize <= size) {
+      // Content fits, use alignment (no scrolling)
+      let offset = 0;
+      if (this.align === 'center') {
+        offset = Math.floor((size - childSize) / 2);
+      } else if (this.align === 'end') {
+        offset = size - childSize;
+      }
+      
+      if (this.isVertical) {
+        buf.translate(0, offset);
+        this.child.paint(buf, { x: 0, y: 0, width: bounds.width, height: this.height * 10 }, 0);
+      } else {
+        buf.translate(offset, 0);
+        this.child.paint(buf, { x: 0, y: 0, width: this.width * 10, height: bounds.height }, 0);
+      }
     } else {
-      buf.translate(offset, 0);
-      this.child.paint(buf, { x: 0, y: 0, width: this.width * 10, height: bounds.height }, 0);
+      // Single scroll - no wrapping
+      // Calculate scroll offset
+      let scrollPixels = 0;
+      if (frameIdx > this.holdFrames) {
+        scrollPixels = Math.floor((frameIdx - this.holdFrames) * this.speed);
+      }
+      
+      // Base offset starts at offsetStart and decreases as we scroll
+      const offset = this.offsetStart - scrollPixels;
+      
+      // Paint content at current scroll position
+      if (this.isVertical) {
+        buf.push();
+        buf.translate(0, offset);
+        this.child.paint(buf, { x: 0, y: 0, width: bounds.width, height: this.height * 10 }, 0);
+        buf.pop();
+      } else {
+        buf.push();
+        buf.translate(offset, 0);
+        this.child.paint(buf, { x: 0, y: 0, width: this.width * 10, height: bounds.height }, 0);
+        buf.pop();
+      }
     }
     
     buf.pop();

@@ -15,34 +15,50 @@ const TIDBYT_API_TOKEN = process.env.TIDBYT_API_TOKEN;
 const TIDBYT_DEVICE_ID = process.env.TIDBYT_DEVICE_ID;
 
 /**
- * Convert our schema field types to TypeBox schemas for query params
+ * Convert our schema field types to TypeBox schemas for query params.
+ * Required fields (those without defaults) are NOT optional.
+ * Optional fields (those with defaults) are optional in the API.
  */
 function schemaFieldToTypeBox(field: SchemaField) {
   switch (field.type) {
-    case 'text':
-      return t.Optional(t.String({ default: field.default }));
-    case 'toggle':
-      return t.Optional(t.BooleanString({ default: field.default }));
-    case 'dropdown':
+    case 'text': {
+      const schema = t.String({ default: field.default });
+      return field.required ? schema : t.Optional(schema);
+    }
+    case 'toggle': {
+      const schema = t.BooleanString({ default: field.default });
+      return field.required ? schema : t.Optional(schema);
+    }
+    case 'dropdown': {
       if (field.options && field.options.length > 0) {
         const values = field.options.map(o => o.value) as [string, ...string[]];
-        return t.Optional(t.UnionEnum(values, { default: field.default }));
+        const schema = t.UnionEnum(values, { default: field.default });
+        return field.required ? schema : t.Optional(schema);
       }
-      return t.Optional(t.String({ default: field.default }));
-    case 'color':
-      return t.Optional(t.String({ 
+      const schema = t.String({ default: field.default });
+      return field.required ? schema : t.Optional(schema);
+    }
+    case 'color': {
+      const schema = t.String({ 
         pattern: '^#[0-9A-Fa-f]{6}$',
         default: field.default 
-      }));
-    case 'duration':
-      return t.Optional(t.String({ 
+      });
+      return field.required ? schema : t.Optional(schema);
+    }
+    case 'duration': {
+      const schema = t.String({ 
         pattern: '^\\d+(\\.\\d+)?(s|ms)$',
         default: field.default 
-      }));
+      });
+      return field.required ? schema : t.Optional(schema);
+    }
     case 'datetime':
+      // datetime is always optional (no required concept)
       return t.Optional(t.String({ format: 'date-time' }));
-    default:
-      return t.Optional(t.String());
+    default: {
+      const schema = t.String();
+      return field.required ? schema : t.Optional(schema);
+    }
   }
 }
 
@@ -132,14 +148,15 @@ export async function createTypedApiRoutes() {
     
     app = app.get(`/render/${example.id}`, async ({ query }) => {
       try {
-        // Parse config from query params if example has a factory
+        // Parse config from query params if example has a strict factory
+        // strictFactory validates required fields and throws if missing
         let element = example.element;
-        if (example.factory && example.zodSchema) {
+        if (example.strictFactory && example.zodSchema) {
           const config: Record<string, any> = {};
           for (const [key, value] of Object.entries(query)) {
             config[key] = value;
           }
-          element = example.factory(config);
+          element = example.strictFactory(config);
         }
 
         const frames = await render(element);
@@ -204,14 +221,15 @@ export async function createTypedApiRoutes() {
       }
 
       try {
-        // Parse config from query params if example has a factory
+        // Parse config from query params if example has a strict factory
+        // strictFactory validates required fields and throws if missing
         let element = example.element;
-        if (example.factory && example.zodSchema) {
+        if (example.strictFactory && example.zodSchema) {
           const config: Record<string, any> = {};
           for (const [key, value] of Object.entries(query)) {
             config[key] = value;
           }
-          element = example.factory(config);
+          element = example.strictFactory(config);
         }
 
         const frames = await render(element);
@@ -294,13 +312,14 @@ export async function createTypedApiRoutes() {
     }
 
     try {
+      // Use strictFactory for API calls - validates required fields
       let element = example.element;
-      if (example.factory && example.zodSchema) {
+      if (example.strictFactory && example.zodSchema) {
         const config: Record<string, any> = {};
         for (const [key, value] of Object.entries(query)) {
           config[key] = value;
         }
-        element = example.factory(config);
+        element = example.strictFactory(config);
       }
 
       const frames = await render(element);

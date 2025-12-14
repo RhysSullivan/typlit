@@ -721,6 +721,7 @@ export type GetApiRenderOpencodecompleteData = {
     body?: never;
     path?: never;
     query?: {
+        title?: string;
         duration?: string;
         filesChanged?: string;
         linesAdded?: string;
@@ -777,6 +778,7 @@ export type PostApiPushOpencodecompleteData = {
     body?: never;
     path?: never;
     query?: {
+        title?: string;
         duration?: string;
         filesChanged?: string;
         linesAdded?: string;
@@ -1237,6 +1239,108 @@ export type PostApiPushTinytextResponses = {
 
 export type PostApiPushTinytextResponse = PostApiPushTinytextResponses[keyof PostApiPushTinytextResponses];
 
+export type GetApiRenderVercelbuildfailureData = {
+    body?: never;
+    path?: never;
+    query?: {
+        projectName?: string;
+        branch?: string;
+        errorType?: string;
+        failedStep?: string;
+        duration?: string;
+        timestamp?: string;
+        commitMessage?: string;
+        commitAuthor?: string;
+    };
+    url: '/api/render/vercelbuildfailure';
+};
+
+export type GetApiRenderVercelbuildfailureErrors = {
+    /**
+     * Response for status 500
+     */
+    500: {
+        error: string;
+    };
+};
+
+export type GetApiRenderVercelbuildfailureError = GetApiRenderVercelbuildfailureErrors[keyof GetApiRenderVercelbuildfailureErrors];
+
+export type GetApiRenderVercelbuildfailureResponses = {
+    /**
+     * Response for status 200
+     */
+    200: {
+        frames: Array<{
+            width: number;
+            height: number;
+            /**
+             * Base64 encoded RGBA pixel data
+             */
+            data: string;
+        }>;
+        /**
+         * Frame delay in milliseconds
+         */
+        delay: number;
+        /**
+         * Size of encoded image
+         */
+        payloadSizeBytes: number;
+        /**
+         * Maximum allowed size for Tidbyt
+         */
+        maxPayloadSizeBytes: number;
+    };
+};
+
+export type GetApiRenderVercelbuildfailureResponse = GetApiRenderVercelbuildfailureResponses[keyof GetApiRenderVercelbuildfailureResponses];
+
+export type PostApiPushVercelbuildfailureData = {
+    body?: never;
+    path?: never;
+    query?: {
+        projectName?: string;
+        branch?: string;
+        errorType?: string;
+        failedStep?: string;
+        duration?: string;
+        timestamp?: string;
+        commitMessage?: string;
+        commitAuthor?: string;
+    };
+    url: '/api/push/vercelbuildfailure';
+};
+
+export type PostApiPushVercelbuildfailureErrors = {
+    /**
+     * Response for status 400
+     */
+    400: {
+        error: string;
+    };
+    /**
+     * Response for status 500
+     */
+    500: {
+        error: string;
+    };
+};
+
+export type PostApiPushVercelbuildfailureError = PostApiPushVercelbuildfailureErrors[keyof PostApiPushVercelbuildfailureErrors];
+
+export type PostApiPushVercelbuildfailureResponses = {
+    /**
+     * Response for status 200
+     */
+    200: {
+        success: boolean;
+        message: string;
+    };
+};
+
+export type PostApiPushVercelbuildfailureResponse = PostApiPushVercelbuildfailureResponses[keyof PostApiPushVercelbuildfailureResponses];
+
 export type GetApiRenderVerticalscrollData = {
     body?: never;
     path?: never;
@@ -1327,7 +1431,7 @@ export type GetApiRenderByIdData = {
         /**
          * Available example widget IDs
          */
-        id: 'beattime' | 'blinkingclock' | 'colorboxes' | 'configurableclock' | 'desknotifications' | 'gameoflife' | 'githubstargazer' | 'helloworld' | 'opencodecomplete' | 'posthoganalytics' | 'scrollingtext' | 'stackedlayers' | 'tetrisclock' | 'tinytext' | 'verticalscroll';
+        id: 'beattime' | 'blinkingclock' | 'colorboxes' | 'configurableclock' | 'desknotifications' | 'gameoflife' | 'githubstargazer' | 'helloworld' | 'opencodecomplete' | 'posthoganalytics' | 'scrollingtext' | 'stackedlayers' | 'tetrisclock' | 'tinytext' | 'vercelbuildfailure' | 'verticalscroll';
     };
     query?: never;
     url: '/api/render/{id}';

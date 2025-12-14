@@ -82,9 +82,12 @@ class SequenceWidget implements Widget {
       if (child.type === 'Page') {
         const skip = child.props.skip === true;
         if (!skip && child.children.length > 0) {
+          const widget = buildWidget(child.children[0]);
+          // Use explicit frames, or fall back to child's natural frame count, or default hold
+          const frames = child.props.frames ?? widget.frameCount?.() ?? defaultHold;
           this.pages.push({
-            widget: buildWidget(child.children[0]),
-            frames: child.props.frames ?? defaultHold,
+            widget,
+            frames,
             fadeIn: child.props.fadeIn ?? defaultFadeIn,
             skip: false,
           });

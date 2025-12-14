@@ -121,9 +121,12 @@ export function extractSchemaMetadata(zodSchema: z.ZodObject<any>): SchemaField[
     if (description) {
       try {
         const meta = JSON.parse(description);
+        // A field is required if it has no default value
+        const required = meta.default === undefined;
         fields.push({
           id,
           ...meta,
+          required,
         });
       } catch {
         // Skip fields without valid metadata
@@ -164,6 +167,28 @@ export function applySchemaDefaults(
 }
 
 /**
+ * Validate that all required fields (those without defaults) are provided.
+ * Throws an error listing missing required fields.
+ */
+export function validateRequiredFields(
+  zodSchema: z.ZodObject<any>,
+  config: Record<string, any>
+): void {
+  const fields = extractSchemaMetadata(zodSchema);
+  const missingFields: string[] = [];
+  
+  for (const field of fields) {
+    if (field.required && (config[field.id] === undefined || config[field.id] === '')) {
+      missingFields.push(field.id);
+    }
+  }
+  
+  if (missingFields.length > 0) {
+    throw new Error(`Missing required fields: ${missingFields.join(', ')}`);
+  }
+}
+
+/**
  * Schema field definition for frontend rendering
  */
 export interface SchemaField {
@@ -173,6 +198,8 @@ export interface SchemaField {
   desc?: string;
   icon?: string;
   default?: any;
+  /** Whether this field is required (has no default value) */
+  required: boolean;
   options?: { display: string; value: string }[];
   palette?: string[];
   /** For duration fields: minimum value */

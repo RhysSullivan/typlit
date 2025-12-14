@@ -15,13 +15,21 @@ export interface RenderResponse {
 
 export interface SchemaField {
   id: string;
-  type: 'text' | 'toggle' | 'dropdown' | 'color' | 'datetime' | 'location' | 'photo';
+  type: 'text' | 'toggle' | 'dropdown' | 'color' | 'datetime' | 'location' | 'photo' | 'duration';
   name: string;
   desc?: string;
   icon?: string;
   default?: any;
+  /** Whether this field is required (has no default value) */
+  required: boolean;
   options?: { display: string; value: string }[];
   palette?: string[];
+  /** For duration fields: minimum value */
+  min?: string;
+  /** For duration fields: maximum value */
+  max?: string;
+  /** For duration fields: step size */
+  step?: string;
 }
 
 export interface ExampleInfo {

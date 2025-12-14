@@ -3,7 +3,7 @@
  * Scans examples/ directory for .tsx files and extracts metadata
  */
 import { join } from 'path';
-import { extractSchemaMetadata, applySchemaDefaults, type SchemaField } from '../schema';
+import { extractSchemaMetadata, applySchemaDefaults, validateRequiredFields, type SchemaField } from '../schema';
 import type { z } from 'zod';
 
 export interface ExampleMetadata {
@@ -17,7 +17,10 @@ export interface ExampleMetadata {
 
 export interface DiscoveredExample extends ExampleMetadata {
   element: any;
+  /** Factory that applies default values - use for viewer/preview */
   factory?: (config: Record<string, any>) => any;
+  /** Factory that requires all non-optional fields - use for API calls */
+  strictFactory?: (config: Record<string, any>) => any;
   zodSchema?: z.ZodObject<any>;
 }
 
@@ -97,6 +100,7 @@ export async function discoverExamples(force = false): Promise<DiscoveredExample
 
       // Look for factory function (a function that takes config and returns element)
       let factory: ((config: Record<string, any>) => any) | undefined;
+      let strictFactory: ((config: Record<string, any>) => any) | undefined;
 
       // Check for common factory patterns
       for (const [key, value] of Object.entries(module)) {
@@ -109,12 +113,25 @@ export async function discoverExamples(force = false): Promise<DiscoveredExample
           // If there's a schema and a function with matching name, use it as factory
           if (zodSchema && (key === displayName.replace(/\s/g, '') || key.includes('Configurable'))) {
             const componentFn = value as (props: { config: any }) => any;
+            
+            // Factory with defaults - for viewer/preview
             factory = (userConfig: Record<string, any>) => {
               // Apply defaults from schema metadata before parsing
               const configWithDefaults = applySchemaDefaults(zodSchema!, userConfig);
               const parsed = zodSchema!.parse(configWithDefaults);
               return componentFn({ config: parsed });
             };
+            
+            // Strict factory - for API calls, requires all non-optional fields
+            strictFactory = (userConfig: Record<string, any>) => {
+              // Validate required fields are present (throws if missing)
+              validateRequiredFields(zodSchema!, userConfig);
+              // Apply defaults only for optional fields that have defaults
+              const configWithDefaults = applySchemaDefaults(zodSchema!, userConfig);
+              const parsed = zodSchema!.parse(configWithDefaults);
+              return componentFn({ config: parsed });
+            };
+            
             break;
           }
         }
@@ -157,6 +174,7 @@ export async function discoverExamples(force = false): Promise<DiscoveredExample
         hasFactory: !!factory,
         element,
         factory,
+        strictFactory,
         zodSchema,
       });
     } catch (error) {
