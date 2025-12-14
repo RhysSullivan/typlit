@@ -4,3 +4,6 @@
 [submodule ".context/pixlet"]
 	path = .context/pixlet
 	url = https://github.com/tidbyt/pixlet.git
+[submodule ".context/opencode"]
+	path = .context/opencode
+	url = https://github.com/sst/opencode.git
