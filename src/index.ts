@@ -6,6 +6,18 @@ export type { RenderOptions, RenderResult } from './core/render';
 export { parseColor, Colors } from './core/color';
 export type { ColorString, ColorName, HexColor } from './core/color';
 
+// Utilities
+export {
+  formatCompact,
+  formatWithCommas,
+  truncate,
+  clamp,
+  lerp,
+  easeOutQuad,
+  easeInQuad,
+  easeInOutQuad,
+} from './core/utils';
+
 // Timing system
 export {
   DEFAULT_FPS,
@@ -43,6 +55,8 @@ import './widgets/WrappedText';
 import './widgets/Plot';
 import './widgets/Circle';
 import './widgets/Hold';
+import './widgets/Sequence';
+import './widgets/PixelCanvas';
 
 // Widget exports for JSX
 export { Root } from './widgets/Root';
@@ -59,6 +73,10 @@ export { WrappedText } from './widgets/WrappedText';
 export { Plot } from './widgets/Plot';
 export { Circle } from './widgets/Circle';
 export { Hold } from './widgets/Hold';
+export { Sequence, Page } from './widgets/Sequence';
+export { PixelCanvas } from './widgets/PixelCanvas';
+export type { CanvasContext, PixelCanvasProps } from './widgets/PixelCanvas';
+export type { SequenceProps, PageProps, PageConfig } from './widgets/Sequence';
 
 // Preview (for browser)
 export { renderToCanvas, createPreview } from './preview/Preview';
@@ -79,6 +97,8 @@ export {
   photo,
   duration,
   extractSchemaMetadata,
+  getSchemaDefaults,
+  applySchemaDefaults,
   z,
 } from './schema';
 export type { SchemaField } from './schema';

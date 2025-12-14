@@ -21,6 +21,8 @@ export interface MarqueeProps {
   hold?: Duration;
   /** @deprecated Use hold instead. Frames to delay before scrolling. */
   delay?: number;
+  /** Scroll speed in pixels per frame. Default is 1. Use 0.5 for smoother/slower scrolling. */
+  speed?: number;
   children?: any;
 }
 
@@ -35,6 +37,7 @@ class MarqueeWidget implements Widget {
   private holdFrames: number;
   private fps: number;
   private holdDuration: Duration | undefined;
+  private speed: number;
   
   constructor(node: WidgetNode) {
     this.width = node.props.width ?? DEFAULT_WIDTH;
@@ -44,6 +47,7 @@ class MarqueeWidget implements Widget {
     this.isVertical = node.props.scrollDirection === 'vertical';
     this.align = node.props.align ?? 'start';
     this.fps = DEFAULT_FPS;
+    this.speed = node.props.speed ?? 1;
     
     // Support both hold (new Duration) and delay (deprecated frames)
     this.holdDuration = node.props.hold;
@@ -102,6 +106,26 @@ class MarqueeWidget implements Widget {
     }
   }
   
+  /**
+   * Get the total scroll distance in pixels
+   */
+  private getScrollDistance(): number {
+    const childSize = this.getChildSize();
+    const size = this.isVertical ? this.height : this.width;
+    
+    if (childSize <= size) return 0;
+    
+    const offstart = Math.max(this.offsetStart, -childSize);
+    const offend = Math.max(this.offsetEnd, -childSize);
+    
+    // Total distance: scroll out (childSize + offstart) + scroll in (size - offend)
+    if (offstart === offend) {
+      return childSize + offstart + size - offend;
+    } else {
+      return childSize + offstart + size - offend + 1;
+    }
+  }
+  
   frameCount(): number {
     const childSize = this.getChildSize();
     const size = this.isVertical ? this.height : this.width;
@@ -111,17 +135,11 @@ class MarqueeWidget implements Widget {
       return 1;
     }
     
-    const offstart = Math.max(this.offsetStart, -childSize);
-    const offend = Math.max(this.offsetEnd, -childSize);
+    const scrollDistance = this.getScrollDistance();
+    // Frames needed = distance / speed (more frames for slower speed)
+    const scrollFrames = Math.ceil(scrollDistance / this.speed);
     
-    // Calculate total frames
-    // Scroll out: childSize + offstart frames
-    // Scroll in: size - offend frames
-    if (offstart === offend) {
-      return childSize + offstart + size - offend + this.holdFrames;
-    } else {
-      return childSize + offstart + size - offend + 1 + this.holdFrames;
-    }
+    return scrollFrames + this.holdFrames;
   }
   
   getTimeline(): TimelineSegment[] {
@@ -176,8 +194,15 @@ class MarqueeWidget implements Widget {
     const offstart = Math.max(this.offsetStart, -childSize);
     const offend = Math.max(this.offsetEnd, -childSize);
     
-    const loopIdx = childSize + offstart + this.holdFrames;
-    const endIdx = childSize + offstart + size - offend + this.holdFrames;
+    // Calculate pixel distances for phase transitions
+    const scrollOutDistance = childSize + offstart;  // pixels to scroll content out
+    const scrollInDistance = size - offend;          // pixels to scroll content back in
+    
+    // Convert to frame indices accounting for speed
+    const scrollOutFrames = Math.ceil(scrollOutDistance / this.speed);
+    const loopIdx = this.holdFrames + scrollOutFrames;
+    const totalScrollFrames = Math.ceil((scrollOutDistance + scrollInDistance) / this.speed);
+    const endIdx = this.holdFrames + totalScrollFrames;
     
     let offset: number;
     let alignFactor = 0;  // default: start
@@ -196,11 +221,14 @@ class MarqueeWidget implements Widget {
       // During hold period
       offset = offstart;
     } else if (frameIdx <= loopIdx) {
-      // Scrolling out of view
-      offset = offstart - frameIdx + this.holdFrames;
+      // Scrolling out of view - multiply frame delta by speed to get pixel offset
+      const scrollFrame = frameIdx - this.holdFrames;
+      offset = offstart - Math.floor(scrollFrame * this.speed);
     } else if (frameIdx <= endIdx) {
       // Scrolling back into view
-      offset = offend + (endIdx - frameIdx);
+      const scrollFrame = frameIdx - this.holdFrames;
+      const pixelsMoved = Math.floor(scrollFrame * this.speed);
+      offset = offstart - pixelsMoved;
     } else {
       // Past end, freeze at final position
       offset = offend;

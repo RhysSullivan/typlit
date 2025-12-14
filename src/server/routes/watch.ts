@@ -29,16 +29,20 @@ function notifyClients(filename: string) {
 
 /**
  * Handle file change with debouncing
+ * We use a longer debounce to ensure the file is fully written before reloading
  */
 function handleFileChange(filename: string) {
-  // Debounce rapid changes
+  // Debounce rapid changes - editors often write files in multiple chunks
+  // or trigger multiple events (rename + change)
   if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => {
+  debounceTimer = setTimeout(async () => {
     console.log(`File changed: ${filename}`);
     // Invalidate example cache on file changes
     invalidateCache();
+    // Small delay to ensure file system has flushed writes
+    await new Promise((resolve) => setTimeout(resolve, 50));
     notifyClients(filename);
-  }, 100);
+  }, 150);
 }
 
 /**

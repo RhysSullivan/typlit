@@ -38,7 +38,7 @@ export function GitHubStargazer({
   
   // Create the username display - use Marquee if name is too long
   const usernameChild = displayName.length > 12 ? (
-    <Marquee width={64}>
+    <Marquee width={64} hold="100ms" speed={0.5}>
       <Text content={displayName} color="#6cc644" />
     </Marquee>
   ) : (

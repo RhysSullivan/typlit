@@ -3,7 +3,7 @@
  * Scans examples/ directory for .tsx files and extracts metadata
  */
 import { join } from 'path';
-import { extractSchemaMetadata, type SchemaField } from '../schema';
+import { extractSchemaMetadata, applySchemaDefaults, type SchemaField } from '../schema';
 import type { z } from 'zod';
 
 export interface ExampleMetadata {
@@ -65,11 +65,10 @@ export async function discoverExamples(force = false): Promise<DiscoveredExample
     try {
       const filePath = join(examplesDir, filename);
 
-      // Clear module cache to allow hot reload
-      delete require.cache[filePath];
-
-      // Dynamically import the module
-      const module = await import(filePath);
+      // Add cache-busting query param for ESM hot reload
+      // ESM imports are cached separately from require.cache
+      const cacheBuster = `?t=${Date.now()}`;
+      const module = await import(filePath + cacheBuster);
 
       // Extract metadata from module exports
       const defaultExport = module.default;
@@ -111,7 +110,9 @@ export async function discoverExamples(force = false): Promise<DiscoveredExample
           if (zodSchema && (key === displayName.replace(/\s/g, '') || key.includes('Configurable'))) {
             const componentFn = value as (props: { config: any }) => any;
             factory = (userConfig: Record<string, any>) => {
-              const parsed = zodSchema!.parse(userConfig);
+              // Apply defaults from schema metadata before parsing
+              const configWithDefaults = applySchemaDefaults(zodSchema!, userConfig);
+              const parsed = zodSchema!.parse(configWithDefaults);
               return componentFn({ config: parsed });
             };
             break;

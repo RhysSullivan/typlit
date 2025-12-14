@@ -7,11 +7,11 @@ import { z } from 'zod';
 
 // Text input field
 export const text = (opts: { name: string; desc?: string; icon?: string; default?: string }) =>
-  z.string().default(opts.default ?? '').describe(JSON.stringify({ type: 'text', ...opts }));
+  z.string().describe(JSON.stringify({ type: 'text', ...opts }));
 
 // Toggle (boolean) field
 export const toggle = (opts: { name: string; desc?: string; icon?: string; default?: boolean }) =>
-  z.boolean().default(opts.default ?? false).describe(JSON.stringify({ type: 'toggle', ...opts }));
+  z.boolean().describe(JSON.stringify({ type: 'toggle', ...opts }));
 
 // Dropdown selection field
 export const dropdown = <T extends string>(opts: {
@@ -19,10 +19,10 @@ export const dropdown = <T extends string>(opts: {
   desc?: string;
   icon?: string;
   options: readonly { display: string; value: T }[];
-  default: T;
+  default?: T;
 }) => {
   const values = opts.options.map(o => o.value) as [T, ...T[]];
-  return z.enum(values).default(opts.default).describe(JSON.stringify({ type: 'dropdown', ...opts }));
+  return z.enum(values).describe(JSON.stringify({ type: 'dropdown', ...opts }));
 };
 
 // Color picker field
@@ -33,7 +33,7 @@ export const color = (opts: {
   default?: string;
   palette?: string[];
 }) =>
-  z.string().regex(/^#[0-9A-Fa-f]{6}$/).default(opts.default ?? '#FFFFFF').describe(JSON.stringify({ type: 'color', ...opts }));
+  z.string().regex(/^#[0-9A-Fa-f]{6}$/).describe(JSON.stringify({ type: 'color', ...opts }));
 
 // DateTime picker field
 export const datetime = (opts: { name: string; desc?: string; icon?: string }) =>
@@ -70,7 +70,6 @@ export const duration = (opts: {
 }) =>
   z.string()
     .regex(/^\d+(\.\d+)?(s|ms)$/, 'Duration must be in format like "2s" or "500ms"')
-    .default(opts.default ?? '1s')
     .describe(JSON.stringify({ type: 'duration', ...opts }));
 
 /**
@@ -109,6 +108,7 @@ export function schema<T extends Record<string, z.ZodTypeAny>>(fields: T): z.Zod
 /**
  * Extract schema metadata for frontend display.
  * Returns an array of field definitions suitable for rendering a config UI.
+ * Default values come from the field options, not from Zod schema defaults.
  */
 export function extractSchemaMetadata(zodSchema: z.ZodObject<any>): SchemaField[] {
   const fields: SchemaField[] = [];
@@ -124,7 +124,6 @@ export function extractSchemaMetadata(zodSchema: z.ZodObject<any>): SchemaField[
         fields.push({
           id,
           ...meta,
-          default: getDefaultValue(zodField),
         });
       } catch {
         // Skip fields without valid metadata
@@ -135,14 +134,33 @@ export function extractSchemaMetadata(zodSchema: z.ZodObject<any>): SchemaField[
   return fields;
 }
 
-function getDefaultValue(field: z.ZodTypeAny): any {
-  // In Zod v4, we need to check the _zod property for default values
-  const def = (field as any)._zod;
-  if (def?.def?.defaultValue !== undefined) {
-    const defaultVal = def.def.defaultValue;
-    return typeof defaultVal === 'function' ? defaultVal() : defaultVal;
+/**
+ * Get default values from schema metadata as a config object.
+ * Use this to populate initial config before parsing.
+ */
+export function getSchemaDefaults(zodSchema: z.ZodObject<any>): Record<string, any> {
+  const fields = extractSchemaMetadata(zodSchema);
+  const defaults: Record<string, any> = {};
+  
+  for (const field of fields) {
+    if (field.default !== undefined) {
+      defaults[field.id] = field.default;
+    }
   }
-  return undefined;
+  
+  return defaults;
+}
+
+/**
+ * Apply default values to a config object.
+ * Fills in missing fields with their defaults from schema metadata.
+ */
+export function applySchemaDefaults(
+  zodSchema: z.ZodObject<any>,
+  config: Record<string, any>
+): Record<string, any> {
+  const defaults = getSchemaDefaults(zodSchema);
+  return { ...defaults, ...config };
 }
 
 /**

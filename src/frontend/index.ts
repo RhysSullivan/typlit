@@ -347,16 +347,33 @@ export function renderSidebar(): void {
 
 /**
  * Setup hot reload via Server-Sent Events.
+ * When Bun's --hot reloads the server, the SSE reconnects and sends a new
+ * "connected" message, which triggers a refetch of the current widget.
  */
 export function setupHotReload(): void {
   const eventSource = new EventSource('/api/watch');
+  let isFirstConnect = true;
   
   eventSource.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data);
+      
+      if (data.type === 'connected') {
+        if (isFirstConnect) {
+          isFirstConnect = false;
+          console.log('[HMR] Connected');
+        } else {
+          // Server restarted (Bun --hot), refetch current widget
+          console.log('[HMR] Server reloaded, refetching...');
+          if (currentExample) {
+            loadExample(currentExample, false, currentConfig);
+          }
+        }
+        return;
+      }
+      
       if (data.type === 'change' && currentExample) {
         console.log(`[HMR] File changed: ${data.file}, reloading...`);
-        // Reload current example, preserving config and playback state
         loadExample(currentExample, false, currentConfig);
       }
     } catch (e) {

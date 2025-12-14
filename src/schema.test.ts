@@ -1,23 +1,25 @@
 import { describe, expect, test } from 'bun:test';
-import { schema, text, toggle, dropdown, color, extractSchemaMetadata, z } from './schema';
+import { schema, text, toggle, dropdown, color, extractSchemaMetadata, getSchemaDefaults, applySchemaDefaults, z } from './schema';
 
 describe('Schema System', () => {
-  test('text field creates string schema with default', () => {
+  test('text field creates string schema', () => {
     const s = schema({
       message: text({ name: 'Message', default: 'Hello' }),
     });
     
-    const result = s.parse({});
-    expect(result.message).toBe('Hello');
+    // Schema requires the value - defaults are for UI only
+    const result = s.parse({ message: 'World' });
+    expect(result.message).toBe('World');
   });
   
-  test('toggle field creates boolean schema with default', () => {
+  test('toggle field creates boolean schema', () => {
     const s = schema({
       enabled: toggle({ name: 'Enabled', default: true }),
     });
     
-    const result = s.parse({});
-    expect(result.enabled).toBe(true);
+    // Schema requires the value - defaults are for UI only
+    const result = s.parse({ enabled: false });
+    expect(result.enabled).toBe(false);
   });
   
   test('dropdown field creates enum schema', () => {
@@ -32,12 +34,12 @@ describe('Schema System', () => {
       }),
     });
     
-    const result = s.parse({});
-    expect(result.speed).toBe('fast');
-    
     // Should accept valid values
-    const custom = s.parse({ speed: 'slow' });
-    expect(custom.speed).toBe('slow');
+    const result = s.parse({ speed: 'slow' });
+    expect(result.speed).toBe('slow');
+    
+    const fast = s.parse({ speed: 'fast' });
+    expect(fast.speed).toBe('fast');
   });
   
   test('color field validates hex format', () => {
@@ -45,12 +47,12 @@ describe('Schema System', () => {
       textColor: color({ name: 'Color', default: '#FF0000' }),
     });
     
-    const result = s.parse({});
-    expect(result.textColor).toBe('#FF0000');
-    
     // Should accept valid hex
-    const custom = s.parse({ textColor: '#00FF00' });
-    expect(custom.textColor).toBe('#00FF00');
+    const result = s.parse({ textColor: '#00FF00' });
+    expect(result.textColor).toBe('#00FF00');
+    
+    // Should reject invalid hex
+    expect(() => s.parse({ textColor: 'red' })).toThrow();
   });
   
   test('complex schema with multiple fields', () => {
@@ -68,13 +70,6 @@ describe('Schema System', () => {
       textColor: color({ name: 'Text Color', default: '#FFFFFF' }),
     });
     
-    // Parse with all defaults
-    const defaults = s.parse({});
-    expect(defaults.title).toBe('Clock');
-    expect(defaults.showSeconds).toBe(false);
-    expect(defaults.format).toBe('12h');
-    expect(defaults.textColor).toBe('#FFFFFF');
-    
     // Parse with custom values
     const custom = s.parse({
       title: 'NYC Time',
@@ -88,7 +83,7 @@ describe('Schema System', () => {
     expect(custom.textColor).toBe('#00FFFF');
   });
   
-  test('extractSchemaMetadata returns field definitions', () => {
+  test('extractSchemaMetadata returns field definitions with defaults', () => {
     const s = schema({
       title: text({ name: 'Title', desc: 'The title', default: 'Hello' }),
       enabled: toggle({ name: 'Enabled', default: true }),
@@ -110,14 +105,17 @@ describe('Schema System', () => {
     expect(titleField?.type).toBe('text');
     expect(titleField?.name).toBe('Title');
     expect(titleField?.desc).toBe('The title');
+    expect(titleField?.default).toBe('Hello');
     
     const enabledField = fields.find(f => f.id === 'enabled');
     expect(enabledField?.type).toBe('toggle');
     expect(enabledField?.name).toBe('Enabled');
+    expect(enabledField?.default).toBe(true);
     
     const speedField = fields.find(f => f.id === 'speed');
     expect(speedField?.type).toBe('dropdown');
     expect(speedField?.options?.length).toBe(2);
+    expect(speedField?.default).toBe('fast');
   });
   
   test('type inference works correctly', () => {
@@ -132,5 +130,64 @@ describe('Schema System', () => {
     const config: Config = { name: 'Test', count: true };
     expect(config.name).toBe('Test');
     expect(config.count).toBe(true);
+  });
+  
+  test('getSchemaDefaults extracts default values', () => {
+    const s = schema({
+      title: text({ name: 'Title', default: 'Hello' }),
+      enabled: toggle({ name: 'Enabled', default: true }),
+      speed: dropdown({
+        name: 'Speed',
+        options: [
+          { display: 'Slow', value: 'slow' },
+          { display: 'Fast', value: 'fast' },
+        ] as const,
+        default: 'fast',
+      }),
+      textColor: color({ name: 'Color', default: '#FF0000' }),
+    });
+    
+    const defaults = getSchemaDefaults(s);
+    
+    expect(defaults.title).toBe('Hello');
+    expect(defaults.enabled).toBe(true);
+    expect(defaults.speed).toBe('fast');
+    expect(defaults.textColor).toBe('#FF0000');
+  });
+  
+  test('applySchemaDefaults merges user config with defaults', () => {
+    const s = schema({
+      title: text({ name: 'Title', default: 'Hello' }),
+      enabled: toggle({ name: 'Enabled', default: true }),
+      speed: dropdown({
+        name: 'Speed',
+        options: [
+          { display: 'Slow', value: 'slow' },
+          { display: 'Fast', value: 'fast' },
+        ] as const,
+        default: 'fast',
+      }),
+    });
+    
+    // User only provides title, defaults fill in the rest
+    const config = applySchemaDefaults(s, { title: 'Custom Title' });
+    
+    expect(config.title).toBe('Custom Title');
+    expect(config.enabled).toBe(true);
+    expect(config.speed).toBe('fast');
+  });
+  
+  test('applySchemaDefaults allows parsing with partial config', () => {
+    const s = schema({
+      title: text({ name: 'Title', default: 'Hello' }),
+      enabled: toggle({ name: 'Enabled', default: true }),
+    });
+    
+    // Without defaults, this would fail
+    const configWithDefaults = applySchemaDefaults(s, {});
+    const result = s.parse(configWithDefaults);
+    
+    expect(result.title).toBe('Hello');
+    expect(result.enabled).toBe(true);
   });
 });

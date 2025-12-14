@@ -19,3 +19,5 @@ Thumbs.db
 # Editor config
 opencode.json
 .env
+typlit-openapi.json
+debug/
