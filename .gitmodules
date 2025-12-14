@@ -7,3 +7,6 @@
 [submodule ".context/opencode"]
 	path = .context/opencode
 	url = https://github.com/sst/opencode.git
+[submodule ".context/elysia"]
+	path = .context/elysia
+	url = https://github.com/elysiajs/elysia.git
